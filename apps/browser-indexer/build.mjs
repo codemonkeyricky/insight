@@ -5,7 +5,7 @@
 // Every module imported by the indexer is bundled. node: builtins and their bare names resolve to the shims in
 // dist/shims (ALIASES). import.meta.url is rewritten per source file to the virtual URL that mirrors the repository,
 // and the manifests, kinds files, schemas, effects data and TypeScript lib files are embedded and preloaded at that layout.
-import { existsSync, readdirSync, readFileSync, statSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, readFileSync, statSync, mkdirSync } from "node:fs";
 import { builtinModules, createRequire } from "node:module";
 import { dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -15,8 +15,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(here, "../..");
 const DIST = join(here, "dist");
 const VIRTUAL_ROOT = "/insight";
-/** Plugins the browser build does not carry yet: their entries throw "not available in the browser yet" at load. */
-const NOT_YET_IN_BROWSER = new Set(["frontend-cpp", "frontend-systemverilog"]);
 const STUBBED = new Set(["source-map-support", ...builtinModules.filter((m) => !m.startsWith("_"))]);
 const SKIP_DIRS = new Set(["node_modules", "dist", "src", "test", "tests"]);
 const ENTRY_WORKER = "insight:worker-entry";
@@ -57,13 +55,13 @@ function walk(dir, depth) {
     mountText(manifestPath);
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
     if (typeof manifest.kinds === "string") mountText(join(dir, manifest.kinds));
-    if (!NOT_YET_IN_BROWSER.has(manifest.id)) {
-      for (const role of Object.values(manifest.roles ?? {})) {
-        if (typeof role !== "string") continue;
-        const file = resolve(dir, role);
-        if (!existsSync(file)) throw new Error(`plugin ${manifest.id}: entry ${role} is missing; build it first`);
-        entries.push({ key: virtualOf(file), file });
-      }
+    // A role is a path (frontend, lens) or an object with an entry path (resolver: scheme, entry, priority). The loader imports each.
+    for (const role of Object.values(manifest.roles ?? {})) {
+      const rel = typeof role === "string" ? role : typeof role?.entry === "string" ? role.entry : undefined;
+      if (rel === undefined) continue;
+      const file = resolve(dir, rel);
+      if (!existsSync(file)) throw new Error(`plugin ${manifest.id}: entry ${rel} is missing; build it first`);
+      entries.push({ key: virtualOf(file), file });
     }
   }
   for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -95,19 +93,40 @@ mountFiles(DATA_FILES);
 export { DATA_FILES };
 `;
 const entryTable = `${entryImports}\nconst ENTRY_TABLE = ${entryMap};\n`;
+// The grammar wasm files sit next to worker.js. import.meta.url in this module is kept as written (the plugin rewrites only
+// source modules), so the base is the URL of dist/worker/worker.js wherever the site hosts the folder.
+// The tree-sitter shim is imported before the plugin entries: the frontends call require("web-tree-sitter") when their
+// module evaluates, so the registration must run first (ES modules evaluate their imports in order).
 const workerEntry = `import ${JSON.stringify(DATA_ID)};
+import ${JSON.stringify(sourceFile("shims/tree-sitter.js"))};
 ${entryTable}import { registerBundle } from ${JSON.stringify(sourceFile("indexFiles.js"))};
 import { installIndexWorker } from ${JSON.stringify(sourceFile("worker.js"))};
+import { setGrammarBase } from ${JSON.stringify(sourceFile("shims/tree-sitter.js"))};
 import { DATA_FILES } from ${JSON.stringify(DATA_ID)};
 registerBundle({ files: DATA_FILES, entries: ENTRY_TABLE });
+setGrammarBase(new URL("./", import.meta.url).href);
 export { installIndexWorker };
 `;
 const nodeEntry = `import ${JSON.stringify(DATA_ID)};
+import ${JSON.stringify(sourceFile("shims/tree-sitter.js"))};
 ${entryTable}import { registerBundle, indexFiles } from ${JSON.stringify(sourceFile("indexFiles.js"))};
+import { setGrammarReader } from ${JSON.stringify(sourceFile("shims/tree-sitter.js"))};
 import { DATA_FILES } from ${JSON.stringify(DATA_ID)};
 registerBundle({ files: DATA_FILES, entries: ENTRY_TABLE });
 globalThis.__insightIndexFiles = indexFiles;
+globalThis.__insightSetGrammarReader = setGrammarReader;
 `;
+
+/** The wasm files the tree-sitter frontends load: the runtime and one grammar each, copied as separate files. */
+function copyGrammarFiles(outDir) {
+  const req = createRequire(import.meta.url);
+  const wasm = [
+    ["web-tree-sitter/web-tree-sitter.wasm", "web-tree-sitter.wasm"],
+    ["tree-sitter-cpp/tree-sitter-cpp.wasm", "tree-sitter-cpp.wasm"],
+    ["tree-sitter-systemverilog/tree-sitter-systemverilog.wasm", "tree-sitter-systemverilog.wasm"],
+  ];
+  for (const [from, to] of wasm) copyFileSync(req.resolve(from), join(outDir, to));
+}
 
 const plugin = {
   name: "insight-browser",
@@ -147,6 +166,7 @@ function sizeOf(dir) {
 
 const workerBuild = await rolldown({ input: { worker: ENTRY_WORKER }, platform: "browser", plugins: [plugin], transform: { inject }, logLevel: "warn" });
 await workerBuild.write({ dir: join(DIST, "worker"), format: "es", entryFileNames: "worker.js", chunkFileNames: "chunks/[name]-[hash].js", minify: true });
+copyGrammarFiles(join(DIST, "worker"));
 const nodeBuild = await rolldown({ input: { indexer: ENTRY_NODE }, platform: "browser", plugins: [plugin], transform: { inject }, logLevel: "warn" });
 mkdirSync(join(DIST, "node"), { recursive: true });
 await nodeBuild.write({ dir: join(DIST, "node"), format: "iife", entryFileNames: "indexer.iife.js", minify: true });
