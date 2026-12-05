@@ -162,7 +162,7 @@ mkdirSync(outputRoot, { recursive: true });
 run("pnpm", ["--filter", "@insight/hosted...", "build"]);
 
 // 1b. The browser indexer's Web Worker bundle, built here so /indexer/ never ships a stale or missing dist/worker.
-run("pnpm", ["--filter", "@insight/browser-indexer", "build"]);
+run("pnpm", ["--filter", "@insight/browser-indexer...", "build"]);
 if (!existsSync(join(INDEXER_SRC, "worker.js"))) fail(`${join(INDEXER_SRC, "worker.js")} is missing after the @insight/browser-indexer build`);
 
 // 2. The hosted web build, pointed at the bucket's public URL.
