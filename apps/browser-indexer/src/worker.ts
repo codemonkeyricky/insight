@@ -1,3 +1,4 @@
+import { fetchPublicRepo, fetchPrivateRepo } from "./source/index.js";
 // The indexing Web Worker's message handler. The page sends an IndexRequest; the handler fetches the repository through
 // the two fetch functions it is given, runs indexFiles, and posts progress and then done or error. The fetch functions
 // come from the source module (src/source); until that is wired, installIndexWorker takes them as parameters, so this
@@ -107,7 +108,7 @@ export async function runIndexRequest(req: IndexRequest, deps: WorkerDeps, signa
  * Installs the message handler on a worker scope. A cancel message aborts the run with that id; a run that is
  * still in flight with the same id is rejected as a duplicate.
  */
-export function installIndexWorker(scope: WorkerScope, deps: WorkerDeps): void {
+export function installIndexWorker(scope: WorkerScope, deps: WorkerDeps = sourceDeps): void {
   const runs = new Map<string, AbortController>();
   scope.addEventListener("message", (event) => {
     const msg = event.data as PageToWorker;
@@ -125,3 +126,9 @@ export function installIndexWorker(scope: WorkerScope, deps: WorkerDeps): void {
     void runIndexRequest(msg, deps, controller.signal, (m) => scope.postMessage(m)).finally(() => runs.delete(msg.id));
   });
 }
+
+/** The worker's real fetch functions: the repository layer in src/source. Tests pass their own WorkerDeps instead. */
+export const sourceDeps: WorkerDeps = {
+  fetchPublicRepo: (args) => fetchPublicRepo(args),
+  fetchPrivateRepo: (args) => fetchPrivateRepo(args),
+};
