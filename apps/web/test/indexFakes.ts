@@ -14,6 +14,11 @@ export const PROJECT_JSON = {
   overview: { project: {} },
 };
 
+/** An index's files.json (the export's file list, a FileEntry per file) for the given paths, in the order given. */
+export function filesJson(...paths: string[]): string {
+  return JSON.stringify(paths.map((path) => ({ path, size: 1, functions: 0, types: 0, findings: 0 })));
+}
+
 /** The request the page posted to the worker. */
 type Posted = Record<string, unknown> & { id: string };
 
@@ -80,7 +85,7 @@ export function doneFor(
     sha: over.sha ?? SHA,
     ...(over.ref !== undefined ? { ref: over.ref } : {}),
     private: over.private ?? req.private === true,
-    files: over.files ?? { "project.json": JSON.stringify(PROJECT_JSON) },
+    files: over.files ?? { "project.json": JSON.stringify(PROJECT_JSON), "files.json": filesJson("src/index.ts") },
     meta: over.meta ?? META,
   });
 }
@@ -101,7 +106,7 @@ export async function seedIndex(over: { owner: string; repo: string; sha: string
     ...(over.ref !== undefined ? { ref: over.ref } : {}),
     private: over.private === true,
     meta: META,
-    files: over.files ?? { "project.json": JSON.stringify(PROJECT_JSON) },
+    files: over.files ?? { "project.json": JSON.stringify(PROJECT_JSON), "files.json": filesJson("src/index.ts") },
   });
   return id;
 }

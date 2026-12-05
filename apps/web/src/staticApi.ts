@@ -113,7 +113,7 @@ interface GraphIndex {
 
 /**
  * The read-only API over one static export per project. `baseFor` names a project's files as a URL base ending in "/", either
- * at once or after a wait (a private project's base is a signed grant). A throw from it is a failed read, as a rejection is.
+ * at once or after a wait (a private project's base is found after its access is checked). A throw from it is a failed read, as a rejection is.
  */
 export function makeStaticApi(baseFor: (projectId: string) => string | Promise<string>, opts: StaticOptions = {}) {
   const baseOf = (projectId: string): Promise<string> => new Promise<string>((resolve) => resolve(baseFor(projectId)));

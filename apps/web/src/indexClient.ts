@@ -5,7 +5,7 @@
 // A finished index that cannot be kept (no IndexedDB, private browsing, quota) is still returned to the caller and kept in
 // memory for this tab (unsavedIndex), so it stays viewable until the tab closes.
 import type { DoneMessage, IndexRequest, WorkerToPage } from "@insight/browser-indexer/protocol";
-import { deletePrivateIndexes, saveIndex, type IndexMeta } from "./indexStore";
+import { deleteIndex, deletePrivateIndexes, saveIndex, type IndexMeta } from "./indexStore";
 
 /** The boot module that starts the indexer worker. The vite base is respected. */
 export const WORKER_BOOT_URL = `${import.meta.env.BASE_URL}indexer/boot.js`;
@@ -368,6 +368,18 @@ export async function forgetPrivateIndexes(): Promise<void> {
   } finally {
     clearOwnerMap();
   }
+}
+
+/**
+ * Removes one private index: its saved copy, its copy held in memory and its owner record. Used when the access check refuses an
+ * index that was just built, so it is not left for anyone to open. Throws when the saved copy could not be removed.
+ */
+export async function forgetPrivateIndex(id: string): Promise<void> {
+  unsaved.delete(id);
+  const owners = { ...ownerMap() };
+  delete owners[id];
+  writeOwnerMap(owners);
+  await deleteIndex(id);
 }
 
 /** Tests only: forget every run, memory index and owner record, and restore the default worker. */

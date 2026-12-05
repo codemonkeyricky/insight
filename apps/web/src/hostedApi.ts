@@ -1,13 +1,15 @@
 // The hosted build's api. Each indexed commit is a project whose id is gh~<owner>~<repo>~<sha> (public) or
 // ghp~<owner>~<repo>~<sha> (private). An index is built in the visitor's browser (a Web Worker, see indexClient.ts) and kept
 // in IndexedDB (indexStore.ts); its files are read from there. Nothing is read from the storage service, and indexing never
-// asks the server. The server is asked only who is signed in, whether the signed-in user may read a private repository
-// (GET /api/private/grant), which repositories they can see, and a private repository's source (/api/private/source).
+// asks the server. The server is asked only who is signed in, whether the signed-in user may read a private repository (an
+// access probe: GET /api/private/source for one source file the saved index lists; 200 grants, 404 is no access, 401 is not
+// signed in, and the probe's body is never used), which repositories they can see, and a private repository's source.
 import type { Project } from "./api";
 import { ApiError } from "./apiError";
 import { isRepoName, parseRepoInput } from "./hostedRepo";
 import { SAVED_PREFIX, makeStaticApi, setSavedFileReader } from "./staticApi";
 import {
+  forgetPrivateIndex,
   forgetPrivateIndexes,
   IndexRunError,
   latestRun,
@@ -147,54 +149,95 @@ export function storageRoot(): string {
   return configured.endsWith("/") ? configured : `${configured}/`;
 }
 
-/** A grant is renewed this long before its expiry, so a check never starts with one that is about to lapse. */
-const GRANT_MARGIN_MS = 5 * 60 * 1000;
+/** A successful access check is trusted for this long, per account and project. A failure is never cached. */
+const ACCESS_TTL_MS = 60 * 60 * 1000;
+
+/** How many of a saved index's files are probed: the first, and at most two more when GitHub answers 404 for it. */
+const PROBE_TRIES = 3;
+
+/** The access check's cache, per account and project: the time until which a success is trusted. */
+const accessChecked = new Map<string, number>();
+const accessInFlight = new Map<string, Promise<void>>();
+/** Bumped by clearAccessChecks, so a check started before sign-out cannot cache a success after it. */
+let accessEpoch = 0;
+
+/** Forgets every access check, cached or in flight. Called on sign-out, so no earlier confirmation outlives the session. */
+export function clearAccessChecks(): void {
+  accessEpoch += 1;
+  accessChecked.clear();
+  accessInFlight.clear();
+}
+
+/** The same rule the server applies to ?path= (apps/hosted sourcePathError): relative, with no empty, "." or ".." segment. */
+function usableSourcePath(path: string): boolean {
+  if (path === "" || path.startsWith("/") || /[\0\\]/.test(path)) return false;
+  return !path.split("/").some((segment) => segment === "" || segment === "." || segment === "..");
+}
 
 /**
- * An expiry as epoch milliseconds. A number is seconds when it is small (unix seconds) and milliseconds otherwise; a string
- * is an ISO time. Undefined when it is neither.
+ * The source files a saved index lists (its files.json), usable paths only, sorted so the probe is the same on every visit.
+ * Empty when the index lists none.
  */
-export function expiryMs(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) return value < 1e11 ? value * 1000 : value;
-  if (typeof value === "string") {
-    const t = Date.parse(value);
-    return Number.isNaN(t) ? undefined : t;
+async function probePaths(id: string): Promise<string[]> {
+  const text = await savedFile(id, "files.json");
+  if (text === undefined) return [];
+  let entries: unknown;
+  try {
+    entries = JSON.parse(text);
+  } catch {
+    return [];
   }
-  return undefined;
+  if (!Array.isArray(entries)) return [];
+  const paths = new Set<string>();
+  for (const entry of entries as unknown[]) {
+    const path = (entry as { path?: unknown } | null)?.path;
+    if (typeof path === "string" && usableSourcePath(path)) paths.add(path);
+  }
+  return [...paths].sort();
 }
 
-/** The access check's cache, per account and project: the time from which the check is made again. 0 means never cached. */
-const accessChecked = new Map<string, number>();
-const accessInFlight = new Map<string, Promise<number>>();
-
-/** GET /api/private/grant: 401 is not signed in, 404 is no access. Resolves with the time the answer stops being trusted. */
-async function fetchAccess(ref: HostedRef): Promise<number> {
-  const repo = encodeURIComponent(`${ref.owner}/${ref.repo}`);
-  const res = await fetch(`${apiBase()}/api/private/grant?repo=${repo}&sha=${ref.sha}`, { cache: "no-store", credentials: "same-origin" });
-  if (res.status === 401) throw new ApiError(401, SIGN_IN_PRIVATE);
-  if (res.status === 404) throw new ApiError(404, NO_ACCESS);
-  if (!res.ok) throw new ApiError(res.status, `could not read ${ref.owner}/${ref.repo} (${res.status})`);
-  const data = (await res.json().catch(() => ({}))) as { expiresAt?: unknown };
-  const expires = expiryMs(data.expiresAt);
-  return expires === undefined ? 0 : expires - GRANT_MARGIN_MS;
+/**
+ * The access probe: GET /api/private/source for one of the index's files, with the signed-in user's access. 200 grants it (the
+ * body is not read); 401 is not signed in; 404 is no access, so the next file is tried, up to PROBE_TRIES; any other
+ * non-OK answer, and no usable file at all, is a refusal.
+ */
+async function probeAccess(ref: HostedRef, paths: string[]): Promise<void> {
+  if (paths.length === 0) throw new ApiError(404, NO_ACCESS);
+  for (const path of paths.slice(0, PROBE_TRIES)) {
+    const query = new URLSearchParams({ repo: `${ref.owner}/${ref.repo}`, sha: ref.sha, path });
+    const res = await fetch(`${apiBase()}/api/private/source?${query}`, { cache: "no-store", credentials: "same-origin" });
+    if (res.status === 200) return;
+    if (res.status === 401) throw new ApiError(401, SIGN_IN_PRIVATE);
+    if (res.status === 404) continue;
+    throw new ApiError(res.status, `could not confirm access to ${ref.owner}/${ref.repo} (${res.status})`);
+  }
+  throw new ApiError(404, NO_ACCESS);
 }
 
-/** Confirms the signed-in account may read a private commit. Cached per account until 5 minutes before the grant expires. */
-async function confirmAccess(ref: HostedRef, login: string): Promise<void> {
+/** Starts a probe for an account and project, and caches its success for ACCESS_TTL_MS unless the session ended meanwhile. */
+function startAccessCheck(ref: HostedRef, id: string, key: string): Promise<void> {
+  const epoch = accessEpoch;
+  const check = (async () => {
+    await probeAccess(ref, await probePaths(id));
+    if (epoch === accessEpoch) accessChecked.set(key, Date.now() + ACCESS_TTL_MS);
+  })();
+  accessInFlight.set(key, check);
+  const forget = (): void => {
+    if (accessInFlight.get(key) === check) accessInFlight.delete(key);
+  };
+  check.then(forget, forget);
+  return check;
+}
+
+/**
+ * Confirms the signed-in account may read a private commit, by probing one of the files the saved index `id` lists. Successes
+ * are cached per account and project for ACCESS_TTL_MS; failures are not cached, and a check already running is shared.
+ */
+async function confirmAccess(ref: HostedRef, login: string, id: string): Promise<void> {
   const key = `${login.toLowerCase()}|${projectIdOf({ ...ref, private: true })}`;
   const until = accessChecked.get(key);
   if (until !== undefined && Date.now() < until) return;
-  let flight = accessInFlight.get(key);
-  if (!flight) {
-    flight = fetchAccess(ref)
-      .then((at) => {
-        accessChecked.set(key, at);
-        return at;
-      })
-      .finally(() => accessInFlight.delete(key));
-    accessInFlight.set(key, flight);
-  }
-  await flight;
+  await (accessInFlight.get(key) ?? startAccessCheck(ref, id, key));
 }
 
 /** The base a saved index's files are read under (see SAVED_PREFIX in staticApi.ts). */
@@ -252,17 +295,26 @@ async function publicBase(ref: HostedRef): Promise<string> {
 
 /**
  * The saved base of a private commit, for the signed-in account. 401 when not signed in, 404 when GitHub gives no access, 403
- * when another account saved it. A private commit that is not kept yet is indexed as this account.
+ * when another account saved it. A kept index is checked before it is used. A private commit that is not kept yet is indexed
+ * as this account, and that index is checked the same way; when the check refuses it, the index is removed again.
  */
 export async function privateBase(ref: HostedRef): Promise<string> {
   const id = projectIdOf({ ...ref, private: true });
   const me = await authMe();
   if (!me.signedIn || me.login === undefined) throw new ApiError(401, SIGN_IN_PRIVATE);
-  await confirmAccess(ref, me.login);
   const kept = await keptIndex(id);
-  if (kept && (kept.owner ?? "").toLowerCase() !== me.login.toLowerCase()) throw new ApiError(403, OTHER_ACCOUNT);
-  if (kept) return savedBase(id);
+  if (kept) {
+    await confirmAccess(ref, me.login, id);
+    if ((kept.owner ?? "").toLowerCase() !== me.login.toLowerCase()) throw new ApiError(403, OTHER_ACCOUNT);
+    return savedBase(id);
+  }
   const done = await indexCommit(commitRequest(ref, me.login));
+  try {
+    await confirmAccess(ref, me.login, done.id);
+  } catch (e) {
+    await forgetPrivateIndex(done.id).catch(() => undefined);
+    throw e;
+  }
   return savedBase(done.id);
 }
 
@@ -464,10 +516,11 @@ export async function authMe(): Promise<AuthState> {
 }
 
 /**
- * Ends the session. The private indexes saved in this browser are removed first, whether or not the server accepts the
- * sign-out, so none stays behind for the next visitor.
+ * Ends the session. Every access check is forgotten and the private indexes saved in this browser are removed first, whether
+ * or not the server accepts the sign-out, so neither stays behind for the next visitor.
  */
 export async function signOut(): Promise<void> {
+  clearAccessChecks();
   let cleared: unknown;
   try {
     await forgetPrivateIndexes();

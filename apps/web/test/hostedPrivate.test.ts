@@ -3,7 +3,6 @@ import { ApiError } from "../src/apiError";
 import { privateOwnerOf, recordPrivateOwner, startIndexRun } from "../src/indexClient";
 import {
   authMe,
-  expiryMs,
   hostedApi,
   IndexRequestError,
   NO_ACCESS,
@@ -22,7 +21,7 @@ import {
 } from "../src/hostedApi";
 import { listSavedIndexes } from "../src/indexStore";
 import { makeStaticApi } from "../src/staticApi";
-import { doneFor, FakeWorker, PROJECT_JSON, resetFakes, seedIndex, SHA, useFakeWorkers } from "./indexFakes";
+import { doneFor, FakeWorker, filesJson, PROJECT_JSON, resetFakes, seedIndex, SHA, useFakeWorkers } from "./indexFakes";
 
 beforeEach(() => useFakeWorkers());
 
@@ -56,11 +55,18 @@ const me =
   (url) =>
     url === "/api/auth/me" ? json(login ? { enabled: true, signedIn: true, login } : { enabled: true, signedIn: false }) : undefined;
 
-/** GET /api/private/grant: access until `expiresAt`, or the status given. */
-const grant =
-  (expiresAt = "2099-01-01T00:00:00Z", status = 200): Route =>
+/** The access probe, GET /api/private/source: answers `status` for every file (200 grants access). */
+const probe =
+  (status = 200): Route =>
   (url) =>
-    url.startsWith("/api/private/grant") ? (status === 200 ? json({ expiresAt }) : new Response("", { status })) : undefined;
+    url.startsWith("/api/private/source?") ? new Response(status === 200 ? "probe" : "", { status }) : undefined;
+
+/** The access probes a fetch mock was asked for, in order: the path each one names and its init. */
+function probesOf(fetchMock: ReturnType<typeof serve>) {
+  return fetchMock.mock.calls
+    .filter(([u]) => String(u).startsWith("/api/private/source?"))
+    .map(([u, init]) => ({ path: new URL(String(u), "https://probe.test").searchParams.get("path"), init: init as RequestInit | undefined }));
+}
 
 describe("private project ids", () => {
   it("round-trips a private id with ghp~ and a public one with gh~", () => {
@@ -81,76 +87,186 @@ describe("private project ids", () => {
     expect(parseProjectId(`ghp~o~r~${SHA}~x`)).toBeUndefined();
   });
 
-  it("reads the expiry of a grant as seconds, milliseconds or an ISO time", () => {
-    expect(expiryMs(1_800_000_000)).toBe(1_800_000_000_000);
-    expect(expiryMs(1_800_000_000_000)).toBe(1_800_000_000_000);
-    expect(expiryMs("2026-11-11T00:00:00Z")).toBe(Date.parse("2026-11-11T00:00:00Z"));
-    expect(expiryMs("not a time")).toBeUndefined();
-    expect(expiryMs(undefined)).toBeUndefined();
-  });
-
   it("opens a private commit's saved base once the signed-in account is confirmed and is the one that saved it", async () => {
     const id = await seedIndex({ owner: "o", repo: "r", sha: SHA, private: true });
     recordPrivateOwner(id, "octo");
-    const fetchMock = serve(me("octo"), grant());
+    const fetchMock = serve(me("octo"), probe());
     vi.stubGlobal("fetch", fetchMock);
     expect(await privateBase({ owner: "o", repo: "r", sha: SHA, private: true })).toBe(`saved:${id}/`);
-    expect(fetchMock.mock.calls.filter(([u]) => String(u).startsWith("/api/private/grant"))).toHaveLength(1);
+    expect(probesOf(fetchMock)).toHaveLength(1);
   });
 });
 
-describe("private grant", () => {
-  it("is cached until five minutes before it expires, then checked again", async () => {
+describe("private access check", () => {
+  it("is trusted for an hour, then checked again", async () => {
     const now = Date.parse("2026-11-11T00:00:00Z");
     vi.spyOn(Date, "now").mockReturnValue(now);
     const id = await seedIndex({ owner: "cache-o", repo: "cache-r", sha: SHA, private: true });
     recordPrivateOwner(id, "octo");
-    const fetchMock = serve(me("octo"), grant(new Date(now + 3_600_000).toISOString()));
+    const fetchMock = serve(me("octo"), probe());
     vi.stubGlobal("fetch", fetchMock);
     const ref = { owner: "cache-o", repo: "cache-r", sha: SHA, private: true };
-    const grants = () => fetchMock.mock.calls.filter(([u]) => String(u).startsWith("/api/private/grant")).length;
     expect(await privateBase(ref)).toBe(`saved:${id}/`);
-    expect(grants()).toBe(1);
-    vi.spyOn(Date, "now").mockReturnValue(now + 3_000_000);
+    expect(probesOf(fetchMock)).toHaveLength(1);
+    vi.spyOn(Date, "now").mockReturnValue(now + 3_540_000);
     expect(await privateBase(ref)).toBe(`saved:${id}/`);
-    expect(grants()).toBe(1);
-    vi.spyOn(Date, "now").mockReturnValue(now + 3_400_000);
+    expect(probesOf(fetchMock)).toHaveLength(1);
+    vi.spyOn(Date, "now").mockReturnValue(now + 3_660_000);
     expect(await privateBase(ref)).toBe(`saved:${id}/`);
-    expect(grants()).toBe(2);
+    expect(probesOf(fetchMock)).toHaveLength(2);
   });
 
-  it("sends the grant request with the cookie and maps 401 to the sign-in message", async () => {
-    const fetchMock = serve(me("octo"), grant("2099-01-01T00:00:00Z", 401));
+  it("sends the probe with no-store and the cookie, and maps 401 to the sign-in message", async () => {
+    const id = await seedIndex({ owner: "grant-401", repo: "r", sha: SHA, private: true });
+    recordPrivateOwner(id, "octo");
+    const fetchMock = serve(me("octo"), probe(401));
     vi.stubGlobal("fetch", fetchMock);
     const err = await privateBase({ owner: "grant-401", repo: "r", sha: SHA, private: true }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err).toMatchObject({ status: 401, message: "Sign in with GitHub to view this private repository" });
     expect(err).toMatchObject({ message: SIGN_IN_PRIVATE });
-    const grantCall = fetchMock.mock.calls.find(([u]) => String(u).startsWith("/api/private/grant"));
-    expect(grantCall?.[1]).toMatchObject({ credentials: "same-origin" });
+    const [first] = probesOf(fetchMock);
+    expect(first?.init).toMatchObject({ cache: "no-store", credentials: "same-origin" });
   });
 
   it("maps 404 to the no-access message", async () => {
-    vi.stubGlobal("fetch", serve(me("octo"), grant("2099-01-01T00:00:00Z", 404)));
+    const id = await seedIndex({ owner: "no-access", repo: "r", sha: SHA, private: true });
+    recordPrivateOwner(id, "octo");
+    vi.stubGlobal("fetch", serve(me("octo"), probe(404)));
     const err = await privateBase({ owner: "no-access", repo: "r", sha: SHA, private: true }).catch((e: unknown) => e);
     expect(err).toMatchObject({ status: 404, message: "You don't have access to this repository" });
     expect(err).toMatchObject({ message: NO_ACCESS });
   });
 
-  it("asks for no grant at all when nobody is signed in", async () => {
+  it("asks for no probe at all when nobody is signed in", async () => {
     const fetchMock = serve(me());
     vi.stubGlobal("fetch", fetchMock);
     const err = await privateBase({ owner: "signed-out", repo: "r", sha: SHA, private: true }).catch((e: unknown) => e);
     expect(err).toMatchObject({ status: 401, message: SIGN_IN_PRIVATE });
-    expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith("/api/private/grant"))).toBe(false);
+    expect(probesOf(fetchMock)).toHaveLength(0);
+  });
+
+  it("does not grant on a 502 or any other non-OK answer, and does not cache the failure", async () => {
+    const id = await seedIndex({ owner: "fail-o", repo: "fail-r", sha: SHA, private: true });
+    recordPrivateOwner(id, "octo");
+    const ref = { owner: "fail-o", repo: "fail-r", sha: SHA, private: true };
+    vi.stubGlobal("fetch", serve(me("octo"), probe(502)));
+    const err = await privateBase(ref).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 502 });
+    const retry = serve(me("octo"), probe());
+    vi.stubGlobal("fetch", retry);
+    expect(await privateBase(ref)).toBe(`saved:${id}/`);
+    expect(probesOf(retry)).toHaveLength(1);
+  });
+
+  it("does not cache a 404 either: the next check asks GitHub again", async () => {
+    const id = await seedIndex({ owner: "miss-o", repo: "miss-r", sha: SHA, private: true });
+    recordPrivateOwner(id, "octo");
+    const ref = { owner: "miss-o", repo: "miss-r", sha: SHA, private: true };
+    vi.stubGlobal("fetch", serve(me("octo"), probe(404)));
+    await expect(privateBase(ref)).rejects.toMatchObject({ status: 404, message: NO_ACCESS });
+    const retry = serve(me("octo"), probe());
+    vi.stubGlobal("fetch", retry);
+    expect(await privateBase(ref)).toBe(`saved:${id}/`);
+    expect(probesOf(retry)).toHaveLength(1);
+  });
+
+  it("probes the first usable file in sorted order, and tries at most two more after a 404", async () => {
+    const id = await seedIndex({
+      owner: "multi-o",
+      repo: "multi-r",
+      sha: SHA,
+      private: true,
+      files: { "project.json": JSON.stringify(PROJECT_JSON), "files.json": filesJson("z.ts", "../bad", "b.ts", "a.ts", "c.ts", "/abs.ts") },
+    });
+    recordPrivateOwner(id, "octo");
+    const fetchMock = serve(me("octo"), (url) => (url.startsWith("/api/private/source?") && new URL(url, "https://probe.test").searchParams.get("path") === "b.ts" ? new Response("", { status: 200 }) : undefined), probe(404));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await privateBase({ owner: "multi-o", repo: "multi-r", sha: SHA, private: true })).toBe(`saved:${id}/`);
+    expect(probesOf(fetchMock).map((p) => p.path)).toEqual(["a.ts", "b.ts"]);
+  });
+
+  it("denies after three 404s, and never probes a fourth file", async () => {
+    const id = await seedIndex({
+      owner: "four-o",
+      repo: "four-r",
+      sha: SHA,
+      private: true,
+      files: { "project.json": JSON.stringify(PROJECT_JSON), "files.json": filesJson("d.ts", "a.ts", "c.ts", "b.ts") },
+    });
+    recordPrivateOwner(id, "octo");
+    const fetchMock = serve(me("octo"), probe(404));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(privateBase({ owner: "four-o", repo: "four-r", sha: SHA, private: true })).rejects.toMatchObject({ status: 404, message: NO_ACCESS });
+    expect(probesOf(fetchMock).map((p) => p.path)).toEqual(["a.ts", "b.ts", "c.ts"]);
+  });
+
+  it("denies, without probing, when the index lists no usable path", async () => {
+    const id = await seedIndex({
+      owner: "none-o",
+      repo: "none-r",
+      sha: SHA,
+      private: true,
+      files: { "project.json": JSON.stringify(PROJECT_JSON), "files.json": filesJson("../up.ts", "/abs.ts", "a//b.ts", "./c.ts") },
+    });
+    recordPrivateOwner(id, "octo");
+    const fetchMock = serve(me("octo"), probe());
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(privateBase({ owner: "none-o", repo: "none-r", sha: SHA, private: true })).rejects.toMatchObject({ status: 404, message: NO_ACCESS });
+    expect(probesOf(fetchMock)).toHaveLength(0);
+  });
+
+  it("is forgotten on sign-out, so the next check asks GitHub again", async () => {
+    const ref = { owner: "out-o", repo: "out-r", sha: SHA, private: true };
+    const id = await seedIndex({ ...ref, private: true });
+    recordPrivateOwner(id, "octo");
+    vi.stubGlobal("fetch", serve(me("octo"), probe()));
+    expect(await privateBase(ref)).toBe(`saved:${id}/`);
+    const out = serve(me("octo"), probe(), (url) => (url === "/api/auth/logout" ? new Response(null, { status: 204 }) : undefined));
+    vi.stubGlobal("fetch", out);
+    await signOut();
+    const again = await seedIndex({ ...ref, private: true });
+    recordPrivateOwner(again, "octo");
+    const fresh = serve(me("octo"), probe());
+    vi.stubGlobal("fetch", fresh);
+    expect(await privateBase(ref)).toBe(`saved:${again}/`);
+    expect(probesOf(fresh)).toHaveLength(1);
+  });
+
+  it("checks an index that has just been built in this browser, and keeps it when access is confirmed", async () => {
+    const fetchMock = serve(me("octo"), probe());
+    vi.stubGlobal("fetch", fetchMock);
+    const ref = { owner: "built", repo: "r", sha: SHA, private: true };
+    const opened = privateBase(ref);
+    await vi.waitFor(() => expect(FakeWorker.made).toHaveLength(1));
+    const [worker] = FakeWorker.made;
+    if (worker) doneFor(worker, { private: true, files: { "project.json": JSON.stringify(PROJECT_JSON), "files.json": filesJson("src/new.ts") } });
+    const id = projectIdOf({ ...ref, private: true });
+    expect(await opened).toBe(`saved:${id}/`);
+    expect(probesOf(fetchMock).map((p) => p.path)).toEqual(["src/new.ts"]);
+    expect(privateOwnerOf(id)).toBe("octo");
+  });
+
+  it("removes a just-built index that the access check refuses", async () => {
+    vi.stubGlobal("fetch", serve(me("octo"), probe(404)));
+    const ref = { owner: "refused", repo: "r", sha: SHA, private: true };
+    const opened = privateBase(ref);
+    await vi.waitFor(() => expect(FakeWorker.made).toHaveLength(1));
+    const [worker] = FakeWorker.made;
+    if (worker) doneFor(worker, { private: true, files: { "project.json": JSON.stringify(PROJECT_JSON), "files.json": filesJson("src/x.ts") } });
+    await expect(opened).rejects.toMatchObject({ status: 404, message: NO_ACCESS });
+    const id = projectIdOf({ ...ref, private: true });
+    expect(await listSavedIndexes()).toEqual([]);
+    expect(privateOwnerOf(id)).toBeUndefined();
   });
 });
 
 describe("private reads", () => {
   it("reads a private project's source through /api/private/source, never raw.githubusercontent.com", async () => {
-    const id = await seedIndex({ owner: "src-owner", repo: "src-repo", sha: SHA, private: true });
+    const id = await seedIndex({ owner: "src-owner", repo: "src-repo", sha: SHA, private: true, files: { "project.json": JSON.stringify(PROJECT_JSON), "files.json": filesJson("src/my dir/a#b.ts") } });
     recordPrivateOwner(id, "octo");
-    const fetchMock = serve(me("octo"), grant(), (url) => (url.startsWith("/api/private/source?") ? new Response("one\ntwo\nthree", { status: 200 }) : undefined));
+    const fetchMock = serve(me("octo"), (url) => (url.startsWith("/api/private/source?") ? new Response("one\ntwo\nthree", { status: 200 }) : undefined));
     vi.stubGlobal("fetch", fetchMock);
     const slice = await hostedApi.source(id, "src/my dir/a#b.ts", 2, 2, 0);
     expect(slice.lines).toEqual(["two"]);
@@ -174,7 +290,7 @@ describe("private reads", () => {
   it("refuses another signed-in account the private index, and does not list it", async () => {
     const id = await seedIndex({ owner: "o", repo: "r", sha: SHA, private: true });
     recordPrivateOwner(id, "octo");
-    vi.stubGlobal("fetch", serve(me("mallory"), grant()));
+    vi.stubGlobal("fetch", serve(me("mallory"), probe()));
     await expect(hostedApi.project(id)).rejects.toMatchObject({ status: 403, message: OTHER_ACCOUNT });
     expect(await recentIndexes()).toEqual([]);
     expect(await readPrivateLatest("o", "r")).toBeUndefined();
