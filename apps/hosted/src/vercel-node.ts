@@ -59,7 +59,9 @@ export async function toWebRequest(req: IncomingMessage): Promise<Request> {
 
 /**
  * Writes a web Response to the node response, status and headers included. Set-Cookie is written as a list, one line per
- * cookie: a headers object would merge them, and the browser would keep only one.
+ * cookie: a headers object would merge them, and the browser would keep only one. The body is streamed chunk by chunk, and
+ * waits for the socket to drain between chunks. A body that errors part-way destroys the connection (the client sees it cut
+ * short); a client that goes away cancels the body.
  */
 export async function sendWebResponse(res: ServerResponse, webRes: Response): Promise<void> {
   const headers: Record<string, string> = {};
@@ -73,7 +75,37 @@ export async function sendWebResponse(res: ServerResponse, webRes: Response): Pr
     res.end();
     return;
   }
-  res.end(Buffer.from(await webRes.arrayBuffer()));
+  await streamBody(res, webRes.body);
+}
+
+/**
+ * Copies a web stream to the node response. Each chunk is written and the next one read only once the chunk has reached the
+ * socket (its write callback), so a slow client holds the upstream read back. A stream error destroys the connection, after
+ * the chunks before it were sent; a client that goes away cancels the stream.
+ */
+async function streamBody(res: ServerResponse, body: ReadableStream<Uint8Array>): Promise<void> {
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      if (res.destroyed) {
+        await reader.cancel().catch(() => undefined);
+        return;
+      }
+      const { done, value } = await reader.read();
+      if (done) break;
+      await new Promise<void>((resolve) => {
+        const finish = (): void => {
+          res.off("close", finish);
+          resolve();
+        };
+        res.once("close", finish);
+        res.write(value, finish);
+      });
+    }
+    res.end();
+  } catch {
+    res.destroy();
+  }
 }
 
 /** The default export of the function: every route (see vercel.ts), answered from the request's route parameter or path. */
