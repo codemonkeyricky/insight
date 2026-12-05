@@ -36,7 +36,7 @@ export type SourceErrorCode =
   | "network"
   | "aborted";
 
-/** A failed source read. `code` says what kind of failure; `retryAfter` is unix seconds when GitHub gives a reset time. */
+/** A failed source read. `code` says what kind of failure; `retryAfter` is whole seconds to wait from the error, when GitHub gives a reset time or a retry-after. */
 export class SourceError extends Error {
   readonly code: SourceErrorCode;
   readonly retryAfter?: number;

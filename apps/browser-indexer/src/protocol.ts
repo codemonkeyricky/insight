@@ -57,7 +57,7 @@ export interface DoneMessage {
   };
 }
 
-/** A failed run. `code` is a stable machine-readable value; `retryAfter` is in seconds when the source asked for a wait. */
+/** A failed run. `code` is a stable machine-readable value; `retryAfter` is whole seconds to wait from when the error was raised, when the source asked for a wait (not a clock time). */
 export interface ErrorMessage {
   type: "error";
   id: string;

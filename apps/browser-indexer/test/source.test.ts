@@ -5,7 +5,7 @@ import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_LIMITS,
   SourceError,
@@ -181,14 +181,35 @@ describe("public repositories", () => {
     expect(DEFAULT_LIMITS).toEqual({ maxFiles: 10_000, maxFileBytes: 1024 * 1024, maxTotalBytes: 200 * 1024 * 1024 });
   });
 
-  it("maps a rate-limited API answer to rate_limited with the reset time, without retrying", async () => {
-    const { fetch, calls } = recorder(() =>
-      json({ message: "API rate limit exceeded" }, 403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1900000000" }),
-    );
-    const err = await caught(fetchPublicRepo({ owner: "octo", repo: "hello", fetch, sleep: noSleep }));
-    expect(err.code).toBe("rate_limited");
-    expect(err.retryAfter).toBe(1900000000);
-    expect(calls).toHaveLength(1);
+  it("maps a rate-limited API answer to rate_limited with the wait in seconds, without retrying", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(1_800_000_000_000));
+    try {
+      const { fetch, calls } = recorder(() =>
+        json({ message: "API rate limit exceeded" }, 403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1800001800" }),
+      );
+      const err = await caught(fetchPublicRepo({ owner: "octo", repo: "hello", fetch, sleep: noSleep }));
+      expect(err.code).toBe("rate_limited");
+      expect(err.retryAfter).toBe(1800);
+      expect(calls).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives a zero wait when the rate-limit reset is already in the past", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(1_800_000_000_000));
+    try {
+      const { fetch } = recorder(() =>
+        json({ message: "API rate limit exceeded" }, 403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1799999880" }),
+      );
+      const err = await caught(fetchPublicRepo({ owner: "octo", repo: "hello", fetch, sleep: noSleep }));
+      expect(err.code).toBe("rate_limited");
+      expect(err.retryAfter).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("maps a missing repository to not_found", async () => {

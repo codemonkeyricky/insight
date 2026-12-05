@@ -72,16 +72,19 @@ export function parseRetryAfter(value: string | null, nowMs: number): number | u
   return Math.max(0, (when - nowMs) / 1000);
 }
 
-/** The rate-limit error for a response, with the reset time as unix seconds when GitHub gives one. */
+/**
+ * The rate-limit error for a response. `retryAfter` is whole seconds to wait from `nowMs` (the same meaning as every
+ * other retryAfter in the worker protocol): x-ratelimit-reset minus now, rounded up and never negative; otherwise the
+ * retry-after wait, rounded up; undefined when GitHub gave neither.
+ */
 export function rateLimitedError(res: Response, nowMs: number): SourceError {
-  const nowSec = Math.floor(nowMs / 1000);
   const reset = Number(res.headers.get("x-ratelimit-reset"));
   let retryAfter: number | undefined;
   if (Number.isFinite(reset) && reset > 0) {
-    retryAfter = Math.floor(reset);
+    retryAfter = Math.max(0, Math.ceil(reset - nowMs / 1000));
   } else {
     const wait = parseRetryAfter(res.headers.get("retry-after"), nowMs);
-    if (wait !== undefined) retryAfter = nowSec + Math.ceil(wait);
+    if (wait !== undefined) retryAfter = Math.ceil(wait);
   }
   return new SourceError("rate_limited", "GitHub's rate limit is reached; try again later", retryAfter);
 }

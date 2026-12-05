@@ -93,6 +93,12 @@ describe("branch helpers", () => {
     expect(waitText(30)).toBe("30 s");
   });
 
+  it("shows a 1800 second rate-limit wait as about 30 minutes", () => {
+    expect(waitText(1800)).toBe("30 min");
+    expect(indexErrorText("rate_limited", "o/r", undefined, undefined, 1800)).toMatch(/ Resets in about 30 min\.$/);
+    expect(rateLimitText("limit", 1800)).toBe("limit. Resets in about 30 min.");
+  });
+
   it("says Branch not found for a missing ref, and the repo message otherwise", () => {
     expect(indexErrorText("not_found", "o/r", "ref nope was not found in o/r", "nope")).toContain("Branch not found on GitHub");
     expect(indexErrorText("not_found", "o/r", "o/r was not found on GitHub", "nope")).toContain("No public GitHub repository");
