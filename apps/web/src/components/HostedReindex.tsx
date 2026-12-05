@@ -102,8 +102,6 @@ function openBranch(ref: HostedRef, branch: string): void {
   else window.location.hash = target;
 }
 
-const PRIVATE_REINDEX_TEXT = "Re-indexing a private repository is not available in this browser yet.";
-
 /**
  * The hosted workspace's index control. It reads which ref the shown commit came from (meta.json, else latest.json), indexes the
  * branch's newest commit in this browser with the run's own progress, and then opens #/gh/o/r@<ref>. When the branch still points
@@ -158,13 +156,9 @@ export function HostedReindex({ id }: { id: string }) {
   const submit = async () => {
     const wanted = branch.trim();
     const repo = `${ref.owner}/${ref.repo}`;
-    if (ref.private) {
-      setState({ kind: "error", message: PRIVATE_REINDEX_TEXT });
-      return;
-    }
     setState({ kind: "posting" });
     try {
-      const run = await startHostedIndex({ owner: ref.owner, repo: ref.repo, ...(wanted === "" ? {} : { ref: wanted }) });
+      const run = await startHostedIndex({ owner: ref.owner, repo: ref.repo, ...(wanted === "" ? {} : { ref: wanted }), private: ref.private });
       if (!mounted.current) return;
       const show = (progress: RunProgress | undefined) => setState({ kind: "running", status: { state: "running", ...progress } });
       show(run.progress);

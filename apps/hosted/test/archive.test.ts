@@ -53,6 +53,10 @@ interface Options {
   tarballStatus?: number;
   /** Where the tarball redirect points. Default: codeload.github.com. */
   redirectTo?: string;
+  /** Refs whose commit lookup GitHub answers 404 for. */
+  missingRefs?: string[];
+  /** Status GitHub answers for every commit lookup (the resolve mode). */
+  commitStatus?: number;
 }
 
 /** The archive deps over a fake GitHub: the tarball API answers with a redirect to a signed codeload URL. */
@@ -64,6 +68,11 @@ async function harness(opts: Options = {}): Promise<{ deps: ArchiveDeps; sent: S
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const headers = init?.headers as Record<string, string> | undefined;
     sent.push({ url, auth: headers?.Authorization });
+    if (/^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+\/commits\//.test(url)) {
+      if (opts.commitStatus !== undefined) return new Response("upstream trouble", { status: opts.commitStatus });
+      const ref = decodeURIComponent(url.slice(url.indexOf("/commits/") + "/commits/".length));
+      if (opts.missingRefs?.includes(ref)) return Response.json({ message: "Not Found" }, { status: 404 });
+    }
     const tb = /^https:\/\/api\.github\.com\/repos\/([^/]+)\/([^/]+)\/tarball\/([0-9a-f]{40})$/.exec(url);
     if (tb) {
       const probe = await base.fetch(`https://api.github.com/repos/${tb[1]}/${tb[2]}`, init);
@@ -230,6 +239,79 @@ describe("GET /api/private/archive", () => {
       expect(text).not.toContain("Bearer");
       expect(text).not.toContain("ref-alice");
     }
+  });
+});
+
+describe("GET /api/private/archive?resolve=1", () => {
+  const resolveReq = (query: string, cookie?: string) => archiveReq(`owner=acme&repo=secret&resolve=1${query}`, cookie);
+
+  it("answers the commit of a branch given, as JSON with no-store, and downloads nothing", async () => {
+    const h = await harness();
+    const res = await handleArchive(resolveReq("&ref=release-1.2", ALICE), h.deps);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(await res.json()).toEqual({ sha: SHA, ref: "release-1.2" });
+    expect(h.sent.some((s) => s.url.includes("/commits/release-1.2"))).toBe(true);
+    expect(h.sent.some((s) => s.url.includes("/tarball/") || s.url.startsWith("https://codeload.github.com/"))).toBe(false);
+  });
+
+  it("answers the default branch's name and commit when no ref is given", async () => {
+    const h = await harness();
+    const res = await handleArchive(resolveReq("", ALICE), h.deps);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ sha: SHA, ref: "main" });
+    expect(h.sent.some((s) => s.url === "https://api.github.com/repos/acme/secret/commits/main")).toBe(true);
+  });
+
+  it("answers 404 not_found for a ref that does not exist", async () => {
+    const h = await harness({ missingRefs: ["no-such-branch"] });
+    const res = await handleArchive(resolveReq("&ref=no-such-branch", ALICE), h.deps);
+    expect(res.status).toBe(404);
+    expect((await res.json()).error.code).toBe("not_found");
+  });
+
+  it("answers 400 bad_request for a ref that is not a valid branch or tag name, with no GitHub call", async () => {
+    const h = await harness();
+    for (const ref of ["", "..", "a/../b", "a%20b", "x".repeat(201)]) {
+      const res = await handleArchive(resolveReq(`&ref=${encodeURIComponent(ref)}`, ALICE), h.deps);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("bad_request");
+    }
+    expect(h.sent).toHaveLength(0);
+  });
+
+  it("answers the same 404 as the download for a user without access", async () => {
+    const h = await harness();
+    const res = await handleArchive(resolveReq("&ref=main", BOB), h.deps);
+    expect(res.status).toBe(404);
+    expect((await res.json()).error.code).toBe("not_found");
+    expect(h.sent.some((s) => s.url.includes("/commits/"))).toBe(false);
+  });
+
+  it("answers 401 auth_required when signed out", async () => {
+    const h = await harness();
+    const res = await handleArchive(resolveReq("&ref=main"), h.deps);
+    expect(res.status).toBe(401);
+    expect((await res.json()).error.code).toBe("auth_required");
+  });
+
+  it("maps a GitHub failure on the lookup to 502 upstream_error", async () => {
+    const h = await harness({ commitStatus: 500 });
+    const res = await handleArchive(resolveReq("&ref=main", ALICE), h.deps);
+    expect(res.status).toBe(502);
+    expect((await res.json()).error.code).toBe("upstream_error");
+  });
+
+  it("sends the token only to api.github.com", async () => {
+    const h = await harness();
+    await (await handleArchive(resolveReq("", ALICE), h.deps)).arrayBuffer();
+    const withToken = h.sent.filter((s) => s.auth !== undefined);
+    expect(withToken.length).toBeGreaterThan(0);
+    for (const s of withToken) {
+      expect(s.url.startsWith("https://api.github.com/")).toBe(true);
+      expect(s.auth).toBe("Bearer tok-alice");
+    }
+    expect(h.sent.filter((s) => !s.url.startsWith("https://api.github.com/")).every((s) => s.auth === undefined)).toBe(true);
   });
 });
 

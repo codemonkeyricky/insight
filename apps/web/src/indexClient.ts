@@ -38,12 +38,17 @@ export class IndexRunError extends Error {
 export interface IndexRunRequest {
   owner: string;
   repo: string;
-  /** A commit SHA or a branch/tag name. Omitted: the repository's default branch. A private run needs a 40-hex SHA. */
+  /** A commit SHA or a branch/tag name. Omitted: the repository's default branch. A private run needs a 40-hex SHA, unless resolveRef is given. */
   ref?: string;
   /** True for a private repository: the worker reads it with the signed-in user's access. */
   private?: boolean;
   /** The signed-in account's login. Required for a private run; it becomes the index's owner. */
   account?: string;
+  /**
+   * A private run for a branch, a tag or the default branch: the commit is resolved first, by this call (it gets the run's
+   * signal, which a cancel aborts). The run then starts at that commit and keeps the ref's name, as a public run does.
+   */
+  resolveRef?: (signal: AbortSignal) => Promise<{ sha: string; ref: string }>;
 }
 
 export interface RunProgress {
@@ -126,6 +131,7 @@ class Run implements IndexRun {
   private latest: RunProgress | undefined;
   private failure: IndexRunError | undefined;
   private worker: IndexWorkerLike | undefined;
+  private readonly abort = new AbortController();
   private readonly listeners = new Set<(progress: RunProgress) => void>();
   private resolveResult: (value: IndexedRun) => void = () => undefined;
   private rejectResult: (error: IndexRunError) => void = () => undefined;
@@ -172,10 +178,38 @@ class Run implements IndexRun {
       this.fail(new IndexRunError("auth_required", "sign in to index a private repository"));
       return;
     }
+    if (req.private && req.resolveRef !== undefined) {
+      void this.resolveThenSpawn(req.resolveRef);
+      return;
+    }
     if (req.private && !SHA.test(req.ref ?? "")) {
       this.fail(new IndexRunError("bad_request", "a private index needs a 40-character commit SHA"));
       return;
     }
+    this.spawn(req.private ? req.ref : undefined, req.private ? undefined : req.ref);
+  }
+
+  /** Resolves the private run's ref to a commit, then starts the worker there. A cancel during the resolve starts nothing. */
+  private async resolveThenSpawn(resolveRef: (signal: AbortSignal) => Promise<{ sha: string; ref: string }>): Promise<void> {
+    let answer: { sha: string; ref: string };
+    try {
+      answer = await resolveRef(this.abort.signal);
+    } catch (e) {
+      this.fail(e instanceof IndexRunError ? e : new IndexRunError("index_failed", messageOf(e, "the ref could not be resolved")));
+      return;
+    }
+    if (this.current !== "running") return;
+    if (!SHA.test(answer.sha)) {
+      this.fail(new IndexRunError("index_failed", "the ref did not resolve to a commit"));
+      return;
+    }
+    // A default-branch run records no ref name, as a public one does; a named ref keeps its name.
+    this.spawn(answer.sha, this.request.ref !== undefined ? answer.ref : undefined);
+  }
+
+  /** Starts the worker for a run: a private run by its commit (sha), a public one by ref. */
+  private spawn(sha: string | undefined, ref: string | undefined): void {
+    const req = this.request;
     let worker: IndexWorkerLike;
     try {
       worker = createWorker(WORKER_BOOT_URL);
@@ -194,7 +228,8 @@ class Run implements IndexRun {
       repo: req.repo,
       private: req.private === true,
       url: `https://github.com/${req.owner}/${req.repo}`,
-      ...(req.private ? { sha: req.ref } : req.ref !== undefined ? { ref: req.ref } : {}),
+      ...(sha !== undefined ? { sha } : {}),
+      ...(ref !== undefined ? { ref } : {}),
     };
     worker.postMessage(message);
   }
@@ -262,6 +297,7 @@ class Run implements IndexRun {
     if (this.current !== "running") return;
     this.current = err.code === "cancelled" ? "cancelled" : "failed";
     this.failure = err;
+    this.abort.abort();
     this.stopWorker();
     this.rejectResult(err);
   }

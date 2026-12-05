@@ -131,7 +131,7 @@ export function indexErrorText(code: string, repo: string, fallback?: string, br
     case "network":
       return "Could not read the repository from GitHub. Check your connection and try again.";
     default:
-      return fallback ?? `Indexing ${repo} failed on the server.`;
+      return fallback ?? `Indexing ${repo} failed.`;
   }
 }
 

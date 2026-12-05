@@ -1,9 +1,21 @@
 // GET /api/private/archive?owner=&repo=&sha=: a private repo's source tarball at one commit, streamed to the signed-in user
 // so the browser can index it. Nothing is stored: the gzip bytes go from GitHub's tarball to the response as they arrive.
+// GET /api/private/archive?owner=&repo=&resolve=1[&ref=]: the commit a branch or tag names (default: the default branch),
+// as JSON {sha, ref}. No tarball is fetched. The browser cannot resolve a private repo's ref itself (its token is httpOnly).
 // The access check is the same as /api/private/source (requireAccess: the session, then GitHub's answer on the repo).
 import { authConfigFromEnv, requireAccess, type Clock, type Env } from "./auth.js";
-import { ArchiveLimitError, NotFoundError, parseRepoInput, repoInfo, UpstreamError } from "./github.js";
-import { errorResponse, withCookies } from "./http.js";
+import {
+  ArchiveLimitError,
+  checkRef,
+  InputError,
+  NotFoundError,
+  parseRepoInput,
+  repoInfo,
+  resolveSha,
+  UpstreamError,
+  type RepoRef,
+} from "./github.js";
+import { errorResponse, json, withCookies } from "./http.js";
 import type { FetchLike } from "./storage.js";
 
 /** Most compressed bytes one archive response streams. Past it the stream errors (the connection is cut). */
@@ -89,6 +101,38 @@ async function fetchTarball(owner: string, repo: string, sha: string, token: str
   return fetchFn(next.href, { headers: { "User-Agent": USER_AGENT }, redirect: "manual" });
 }
 
+/**
+ * resolve=1: the commit of `ref` (default: the repository's default branch), with the same access check as the download.
+ * Answers {sha, ref}, never cached. Nothing is downloaded.
+ */
+async function handleResolve(request: Request, url: URL, parsed: RepoRef, deps: ArchiveDeps): Promise<Response> {
+  let ref: string | undefined;
+  if (url.searchParams.has("ref")) {
+    try {
+      ref = checkRef(url.searchParams.get("ref") ?? "");
+    } catch {
+      return errorResponse(400, "bad_request", "ref must be a branch or tag name");
+    }
+  }
+  const session = await requireAccess(request, deps.env, deps.fetch, parsed.owner, parsed.repo, deps.now);
+  if (session instanceof Response) return session;
+  const withSession = (out: Response): Response => withCookies(out, session.setCookie);
+  const name = `${parsed.owner}/${parsed.repo}`;
+  const opts = { fetch: deps.fetch, token: session.token, allowPrivate: true };
+  try {
+    if (ref === undefined) ref = checkRef((await repoInfo(parsed.owner, parsed.repo, opts)).default_branch);
+    const sha = await resolveSha(parsed.owner, parsed.repo, ref, opts);
+    return withSession(json(200, { sha, ref }, "private, no-store"));
+  } catch (err) {
+    if (err instanceof NotFoundError) {
+      return withSession(errorResponse(404, "not_found", `${name} or ref ${ref ?? "(default branch)"} was not found`));
+    }
+    if (err instanceof UpstreamError) return withSession(errorResponse(502, "upstream_error", err.message));
+    if (err instanceof InputError) return withSession(errorResponse(502, "upstream_error", `GitHub named a bad default branch for ${name}`));
+    throw err;
+  }
+}
+
 /** GET /api/private/archive?owner=o&repo=r&sha=<40 hex>: the repo's tarball at the commit, streamed as application/gzip. */
 export async function handleArchive(request: Request, deps: ArchiveDeps): Promise<Response> {
   if (request.method !== "GET") return errorResponse(405, "method_not_allowed", "use GET");
@@ -103,6 +147,7 @@ export async function handleArchive(request: Request, deps: ArchiveDeps): Promis
     return errorResponse(400, "bad_request", "owner and repo must name a GitHub repository");
   }
   if (parsed.ref !== undefined) return errorResponse(400, "bad_request", "owner and repo must name a GitHub repository");
+  if (url.searchParams.get("resolve") === "1") return handleResolve(request, url, parsed, deps);
   const sha = url.searchParams.get("sha") ?? "";
   if (!/^[0-9a-f]{40}$/.test(sha)) return errorResponse(400, "bad_request", "sha must be a 40-character commit id");
 

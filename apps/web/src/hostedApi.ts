@@ -259,7 +259,7 @@ function commitRequest(ref: HostedRef, account?: string): IndexRunRequest {
   return { owner: ref.owner, repo: ref.repo, ref: ref.sha, private: ref.private === true, ...(account !== undefined ? { account } : {}) };
 }
 
-const STATUS_BY_CODE: Record<string, number> = { auth_required: 401, forbidden: 403, not_found: 404, too_large: 413, rate_limited: 429 };
+const STATUS_BY_CODE: Record<string, number> = { auth_required: 401, forbidden: 403, not_found: 404, no_access: 404, too_large: 413, rate_limited: 429 };
 
 /** The error a page sees for a failed run: an ApiError with the run's code and any wait. */
 export function toRequestError(e: unknown): ApiError {
@@ -460,20 +460,54 @@ export async function recentIndexes(_root?: string): Promise<RecentIndex[]> {
 }
 
 /**
+ * A private repository's branch, tag or default branch resolved to its commit on the server, with the signed-in access. The
+ * browser cannot do it: the GitHub token is in an httpOnly cookie. Failures are run errors: 401 is sign-in, 404 is no access.
+ */
+export async function resolvePrivateRef(owner: string, repo: string, ref: string | undefined, signal?: AbortSignal): Promise<{ sha: string; ref: string }> {
+  const query = new URLSearchParams({ owner, repo, resolve: "1" });
+  if (ref !== undefined) query.set("ref", ref);
+  const label = ref ?? "the default branch";
+  let res: Response;
+  try {
+    res = await fetch(`${apiBase()}/api/private/archive?${query}`, { cache: "no-store", credentials: "same-origin", signal });
+  } catch {
+    throw new IndexRunError("network", `could not reach the server to find ${label} of ${owner}/${repo}`);
+  }
+  if (res.status === 401) throw new IndexRunError("auth_required", SIGN_IN_PRIVATE);
+  if (res.status === 404) throw new IndexRunError("no_access", NO_ACCESS);
+  if (!res.ok) throw new IndexRunError(res.status === 502 ? "upstream_error" : "index_failed", `could not find ${label} of ${owner}/${repo} (${res.status})`);
+  const data = (await res.json().catch(() => undefined)) as { sha?: unknown; ref?: unknown } | undefined;
+  if (!data || typeof data.sha !== "string" || typeof data.ref !== "string") {
+    throw new IndexRunError("index_failed", `GitHub did not name a commit for ${label} of ${owner}/${repo}`);
+  }
+  return { sha: data.sha, ref: data.ref };
+}
+
+/**
  * Starts an index run for a repository in this browser. A private run is started for the signed-in account (401 when not
- * signed in). Shares a run already going for the same repository, ref and account.
+ * signed in). A private run at a commit starts at once; one at a branch, a tag or the default branch resolves that ref first
+ * (every time, so a re-index reads the branch's current commit). Shares a run already going for the same repository, ref and account.
  */
 export async function startHostedIndex(req: { owner: string; repo: string; ref?: string; private?: boolean }): Promise<IndexRun> {
   if (!req.private) return startIndexRun({ owner: req.owner, repo: req.repo, ...(req.ref !== undefined ? { ref: req.ref } : {}) });
   const me = await authMe();
   if (!me.signedIn || me.login === undefined) throw new ApiError(401, SIGN_IN_PRIVATE);
-  return startIndexRun({ owner: req.owner, repo: req.repo, ...(req.ref !== undefined ? { ref: req.ref } : {}), private: true, account: me.login });
+  const { owner, repo, ref } = req;
+  if (ref !== undefined && SHA.test(ref)) return startIndexRun({ owner, repo, ref, private: true, account: me.login });
+  return startIndexRun({
+    owner,
+    repo,
+    ...(ref !== undefined ? { ref } : {}),
+    private: true,
+    account: me.login,
+    resolveRef: (signal) => resolvePrivateRef(owner, repo, ref, signal),
+  });
 }
 
 /**
  * Indexes a repository in this browser at a commit, or at the ref when one is given (default: the repository's default branch),
  * and waits for it to finish. A failure rejects with an IndexRequestError carrying the code and any retry wait.
- * `opts.private` runs it as a private repository (needs a 40-hex ref and the signed-in account).
+ * `opts.private` runs it as a private repository for the signed-in account (a branch or tag is resolved on the server first).
  */
 export async function requestIndex(repo: string, ref?: string, opts: { private?: boolean } = {}): Promise<IndexReply> {
   const [owner = "", name = ""] = repo.split("/");

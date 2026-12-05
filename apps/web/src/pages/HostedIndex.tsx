@@ -20,11 +20,6 @@ import { Workspace } from "../components/Workspace";
 
 type View = { kind: "checking" } | { kind: "running"; progress: RunProgress | undefined } | { kind: "failed"; failure: IndexFailure };
 
-/** The text for a public failure while signed in: the repository may be private, which the browser cannot index by name. */
-function privateRefText(repo: string): string {
-  return `${repo} could not be read as a public repository. A private repository is indexed from a commit link: open ${repo}@<commit>.`;
-}
-
 /** The progress of a run: its phase, and a bar when the run counts its work. */
 function RunProgressView({ progress }: { progress: RunProgress | undefined }) {
   const phase = phaseLabel(progress?.phase);
@@ -121,13 +116,6 @@ export function HostedIndexPage({
         stop = undefined;
       }
     };
-    /** A public run's failure, with the private case named when the visitor is signed in. */
-    const publicFailure = (e: unknown, signedIn: boolean): IndexFailure => {
-      const f = failureOf(e, repoName, branch);
-      if (signedIn && (f.code === "auth_required" || f.code === "not_found")) return { code: "private_ref", text: privateRefText(repoName) };
-      return f;
-    };
-
     /** A commit: opened when this browser has it, else indexed (public first; a signed-in visitor's private read when that refuses). */
     const commit = async (commitSha: string) => {
       const pub: HostedRef = { owner, repo, sha: commitSha, private: false };
@@ -146,7 +134,10 @@ export function HostedIndexPage({
         open(refOf(await track({ owner, repo, ref: commitSha, private: true })));
       }
     };
-    /** A branch or the default branch: opened when this browser has its latest, else indexed (public only; see privateRefText). */
+    /**
+     * A branch or the default branch: opened when this browser has its latest, else indexed. A public run that the repository
+     * refuses is tried again as the signed-in visitor's private repository (the server resolves the ref).
+     */
     const named = async (name: string | undefined) => {
       const me = await authMe();
       if (name !== undefined) {
@@ -171,7 +162,14 @@ export function HostedIndexPage({
       try {
         open(refOf(await track(name === undefined ? { owner, repo } : { owner, repo, ref: name })));
       } catch (e) {
-        fail(publicFailure(e, me.signedIn));
+        const f = failureOf(e, repoName, branch);
+        if (!live) return;
+        if (!me.signedIn || (f.code !== "auth_required" && f.code !== "not_found")) return fail(f);
+        try {
+          open(refOf(await track(name === undefined ? { owner, repo, private: true } : { owner, repo, ref: name, private: true })));
+        } catch (p) {
+          fail(failureOf(p, repoName, branch));
+        }
       }
     };
 
