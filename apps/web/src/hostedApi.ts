@@ -1,25 +1,37 @@
 // The hosted build's api. Each indexed commit is a project whose id is gh~<owner>~<repo>~<sha> (public) or
-// ghp~<owner>~<repo>~<sha> (private, read with the signed-in user's access): its files are the static export under the
-// storage base (a private one under a signed grant base), its sources are read from GitHub (a private one through
-// /api/private/source), and the only write is asking the server to index a repository (POST /api/index). Everything else
-// answers as the read-only demo does.
+// ghp~<owner>~<repo>~<sha> (private). An index is built in the visitor's browser (a Web Worker, see indexClient.ts) and kept
+// in IndexedDB (indexStore.ts); its files are read from there. Nothing is read from the storage service, and indexing never
+// asks the server. The server is asked only who is signed in, whether the signed-in user may read a private repository
+// (GET /api/private/grant), which repositories they can see, and a private repository's source (/api/private/source).
 import type { Project } from "./api";
 import { ApiError } from "./apiError";
 import { isRepoName, parseRepoInput } from "./hostedRepo";
-import { makeStaticApi } from "./staticApi";
+import { SAVED_PREFIX, makeStaticApi, setSavedFileReader } from "./staticApi";
+import {
+  forgetPrivateIndexes,
+  IndexRunError,
+  latestRun,
+  privateOwnerOf,
+  startIndexRun,
+  unsavedIndex,
+  type IndexedRun,
+  type IndexRun,
+  type IndexRunRequest,
+} from "./indexClient";
+import { listSavedIndexes, readIndexFile, readSavedIndex, type SavedIndex } from "./indexStore";
 
 export interface HostedRef {
   owner: string;
   repo: string;
   sha: string;
-  /** True for a private repository: its project id is ghp~…, and its reads go through the signed-in user's grant. */
+  /** True for a private repository: its project id is ghp~…, and its files are read for the signed-in user only. */
   private?: boolean;
 }
 
 /** A parsed project id: always says whether the repository is private. */
 export type ParsedRef = HostedRef & { private: boolean };
 
-/** A run's status.json, as the function writes it. */
+/** The status of one run, as the pages show it. */
 export interface IndexStatus {
   repo: string;
   sha: string;
@@ -33,7 +45,7 @@ export interface IndexStatus {
   updatedAt?: string;
 }
 
-/** latest.json: the newest finished index of a repository. */
+/** The newest finished index of a repository. */
 export interface LatestIndex {
   repo: string;
   sha: string;
@@ -50,23 +62,25 @@ export interface RefPointer {
   indexedAt: string;
 }
 
-/** One entry of meta/recent.json. */
+/** One entry of the list of saved indexes. */
 export interface RecentIndex {
   repo: string;
   sha: string;
   indexedAt: string;
   nodes: number;
   files: number;
+  /** True for a private repository's index. Only listed to the account that saved it. */
+  private?: boolean;
 }
 
-/** The reply of POST /api/index: 200 or 202 with a state, or a 4xx with a coded error. */
+/** The reply of a finished index request (requestIndex). */
 export interface IndexReply {
   state: "running" | "done" | "failed";
   repo: string;
   sha: string;
   /** The ref the run is for (the default branch's name when the request named none). */
   ref?: string;
-  /** On a 200 done: the ref's pointer already named this commit, so nothing was indexed. */
+  /** Always false now: a run always reads the branch from GitHub, so nothing is known to be up to date before it does. */
   upToDate?: boolean;
   /** "private" when the repository is private: the index is then a ghp~ project. */
   visibility?: "public" | "private";
@@ -102,6 +116,8 @@ const SHA = /^[0-9a-f]{40}$/;
 export const SIGN_IN_PRIVATE = "Sign in with GitHub to view this private repository";
 /** The message of a private read the visitor has no access to on GitHub. */
 export const NO_ACCESS = "You don't have access to this repository";
+/** The message of a private index the signed-in account did not save. */
+export const OTHER_ACCOUNT = "This private index was saved by another account. Sign in as that account to view it";
 
 /** The project id of an indexed commit. Owner and repo never contain "~", so the id splits back exactly. */
 export function projectIdOf(ref: HostedRef): string {
@@ -117,33 +133,22 @@ export function parseProjectId(id: string): ParsedRef | undefined {
   return { owner, repo, sha, private: kind === "ghp" };
 }
 
-/** The origin of the hosted API (POST /api/index, GET /api/status, the /api/auth and /api/private routes), without a trailing slash: VITE_API_BASE, or "" (same origin). */
+/** The origin of the hosted server's auth and private routes, without a trailing slash: VITE_API_BASE, or "" (same origin). */
 export function apiBase(): string {
   return (import.meta.env.VITE_API_BASE ?? "").replace(/\/+$/, "");
 }
 
-/** The storage root with a trailing slash: VITE_STORAGE_BASE, or "/storage/". */
+/**
+ * The storage root with a trailing slash: VITE_STORAGE_BASE, or "/storage/". Nothing reads from it any more; it remains so the
+ * pages that still pass it compile.
+ */
 export function storageRoot(): string {
   const configured = import.meta.env.VITE_STORAGE_BASE || "/storage/";
   return configured.endsWith("/") ? configured : `${configured}/`;
 }
 
-/** The folder of one indexed commit under the storage root, with a trailing slash. */
-export function indexBase(root: string, ref: HostedRef): string {
-  return `${root}gh/${ref.owner}/${ref.repo}/${ref.sha}/`;
-}
-
-/** A grant is renewed this long before its expiry, so a read never starts with one that is about to lapse. */
+/** A grant is renewed this long before its expiry, so a check never starts with one that is about to lapse. */
 const GRANT_MARGIN_MS = 5 * 60 * 1000;
-
-interface Grant {
-  base: string;
-  /** Epoch milliseconds from which the grant is renewed. 0 when the server gave no usable expiry: no caching. */
-  refreshAt: number;
-}
-
-const grants = new Map<string, Grant>();
-const grantsInFlight = new Map<string, Promise<Grant>>();
 
 /**
  * An expiry as epoch milliseconds. A number is seconds when it is small (unix seconds) and milliseconds otherwise; a string
@@ -158,49 +163,136 @@ export function expiryMs(value: unknown): number | undefined {
   return undefined;
 }
 
-async function fetchGrant(ref: HostedRef): Promise<Grant> {
+/** The access check's cache, per account and project: the time from which the check is made again. 0 means never cached. */
+const accessChecked = new Map<string, number>();
+const accessInFlight = new Map<string, Promise<number>>();
+
+/** GET /api/private/grant: 401 is not signed in, 404 is no access. Resolves with the time the answer stops being trusted. */
+async function fetchAccess(ref: HostedRef): Promise<number> {
   const repo = encodeURIComponent(`${ref.owner}/${ref.repo}`);
   const res = await fetch(`${apiBase()}/api/private/grant?repo=${repo}&sha=${ref.sha}`, { cache: "no-store", credentials: "same-origin" });
   if (res.status === 401) throw new ApiError(401, SIGN_IN_PRIVATE);
   if (res.status === 404) throw new ApiError(404, NO_ACCESS);
   if (!res.ok) throw new ApiError(res.status, `could not read ${ref.owner}/${ref.repo} (${res.status})`);
-  const data = (await res.json()) as { base?: unknown; expiresAt?: unknown };
-  if (typeof data.base !== "string") throw new ApiError(502, `the grant for ${ref.owner}/${ref.repo} had no base`);
+  const data = (await res.json().catch(() => ({}))) as { expiresAt?: unknown };
   const expires = expiryMs(data.expiresAt);
-  return { base: data.base, refreshAt: expires === undefined ? 0 : expires - GRANT_MARGIN_MS };
+  return expires === undefined ? 0 : expires - GRANT_MARGIN_MS;
 }
 
-/**
- * The signed storage base of a private commit, from GET /api/private/grant. Cached per project id until 5 minutes before the
- * grant expires; concurrent reads share one request. A 401 means not signed in, a 404 means no access.
- */
-export function privateBase(ref: HostedRef): Promise<string> {
-  const key = projectIdOf({ ...ref, private: true });
-  const hit = grants.get(key);
-  if (hit && Date.now() < hit.refreshAt) return Promise.resolve(hit.base);
-  let flight = grantsInFlight.get(key);
+/** Confirms the signed-in account may read a private commit. Cached per account until 5 minutes before the grant expires. */
+async function confirmAccess(ref: HostedRef, login: string): Promise<void> {
+  const key = `${login.toLowerCase()}|${projectIdOf({ ...ref, private: true })}`;
+  const until = accessChecked.get(key);
+  if (until !== undefined && Date.now() < until) return;
+  let flight = accessInFlight.get(key);
   if (!flight) {
-    flight = fetchGrant(ref)
-      .then((grant) => {
-        grants.set(key, grant);
-        return grant;
+    flight = fetchAccess(ref)
+      .then((at) => {
+        accessChecked.set(key, at);
+        return at;
       })
-      .finally(() => grantsInFlight.delete(key));
-    grantsInFlight.set(key, flight);
+      .finally(() => accessInFlight.delete(key));
+    accessInFlight.set(key, flight);
   }
-  return flight.then((grant) => grant.base);
+  await flight;
+}
+
+/** The base a saved index's files are read under (see SAVED_PREFIX in staticApi.ts). */
+function savedBase(id: string): string {
+  return `${SAVED_PREFIX}${id}/`;
+}
+
+/** Whether an index of this id is kept: in memory for this tab, or saved. Undefined when it is not. A broken store counts as not kept. */
+async function keptIndex(id: string): Promise<{ owner?: string; private: boolean } | undefined> {
+  const held = unsavedIndex(id);
+  if (held) return { owner: held.account, private: held.private };
+  const saved: SavedIndex | undefined = await readSavedIndex(id).catch(() => undefined);
+  if (!saved) return undefined;
+  return { owner: privateOwnerOf(id), private: saved.private };
+}
+
+/** The run request that indexes a commit, as the page asks for it. */
+function commitRequest(ref: HostedRef, account?: string): IndexRunRequest {
+  return { owner: ref.owner, repo: ref.repo, ref: ref.sha, private: ref.private === true, ...(account !== undefined ? { account } : {}) };
+}
+
+const STATUS_BY_CODE: Record<string, number> = { auth_required: 401, forbidden: 403, not_found: 404, too_large: 413, rate_limited: 429 };
+
+/** The error a page sees for a failed run: an ApiError with the run's code and any wait. */
+export function toRequestError(e: unknown): ApiError {
+  if (e instanceof IndexRequestError) return e;
+  if (e instanceof IndexRunError) return new IndexRequestError(STATUS_BY_CODE[e.code] ?? 0, e.code, e.message, e.retryAfter);
+  if (e instanceof ApiError) return new IndexRequestError(e.status, e.status === 401 ? "auth_required" : e.status === 404 ? "no_access" : "index_failed", e.message);
+  return new IndexRequestError(0, "index_failed", messageOf(e, "indexing failed"));
+}
+
+function messageOf(e: unknown, fallback: string): string {
+  return e instanceof Error && e.message !== "" ? e.message : fallback;
 }
 
 /**
- * The base of a project's files: the function that the static api reads them through. A public commit is under the storage
- * root; a private one under its signed grant base (asynchronous).
+ * The base of a project's files: where the static api reads them. A public commit is read from its saved index, indexed in
+ * the browser first when it has none. A private one is read only after the signed-in account has been confirmed to read it
+ * and is the one that saved it. The argument is the storage root, which nothing reads any more.
  */
-export function hostedBaseFor(root: string): (projectId: string) => string | Promise<string> {
+export function hostedBaseFor(_root: string): (projectId: string) => Promise<string> {
   return (id) => {
     const ref = parseProjectId(id);
     if (!ref) throw new ApiError(404, `no hosted project ${id}`);
-    return ref.private ? privateBase(ref) : indexBase(root, ref);
+    return ref.private ? privateBase(ref) : publicBase(ref);
   };
+}
+
+async function publicBase(ref: HostedRef): Promise<string> {
+  const id = projectIdOf({ ...ref, private: false });
+  if (await keptIndex(id)) return savedBase(id);
+  const done = await indexCommit(commitRequest(ref));
+  return savedBase(done.id);
+}
+
+/**
+ * The saved base of a private commit, for the signed-in account. 401 when not signed in, 404 when GitHub gives no access, 403
+ * when another account saved it. A private commit that is not kept yet is indexed as this account.
+ */
+export async function privateBase(ref: HostedRef): Promise<string> {
+  const id = projectIdOf({ ...ref, private: true });
+  const me = await authMe();
+  if (!me.signedIn || me.login === undefined) throw new ApiError(401, SIGN_IN_PRIVATE);
+  await confirmAccess(ref, me.login);
+  const kept = await keptIndex(id);
+  if (kept && (kept.owner ?? "").toLowerCase() !== me.login.toLowerCase()) throw new ApiError(403, OTHER_ACCOUNT);
+  if (kept) return savedBase(id);
+  const done = await indexCommit(commitRequest(ref, me.login));
+  return savedBase(done.id);
+}
+
+/** Runs an index for a commit and waits for it, converting a failure to the page's error. */
+async function indexCommit(req: IndexRunRequest): Promise<IndexedRun> {
+  let run: IndexRun;
+  try {
+    run = startIndexRun(req);
+    return await run.result;
+  } catch (e) {
+    throw toRequestError(e);
+  }
+}
+
+/** Reads one file of a saved index: from memory for an index this tab could not save, else from IndexedDB. */
+async function savedFile(id: string, name: string): Promise<string | undefined> {
+  const held = unsavedIndex(id);
+  if (held) return held.files[name];
+  return readIndexFile(id, name);
+}
+
+setSavedFileReader(savedFile);
+
+/**
+ * Makes sure a project's index is kept in this browser, indexing the commit when it is not (for a link to a commit that was
+ * never indexed here). Resolves with the project id once it is kept; rejects with the run's error.
+ */
+export async function ensureHostedIndex(id: string): Promise<string> {
+  await hostedBaseFor("")(id);
+  return id;
 }
 
 /** The GitHub raw URL of one file at the indexed commit. Each path segment is encoded, so spaces and "#" survive. */
@@ -208,10 +300,10 @@ export function rawSourceUrl(ref: HostedRef, path: string): string {
   return `https://raw.githubusercontent.com/${ref.owner}/${ref.repo}/${ref.sha}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-/** A thrown index request: the HTTP status (0 when the request never got one), the server's code and its message. */
+/** A thrown index request: the HTTP status (0 when no request was made), the code, its message and any wait. */
 export class IndexRequestError extends ApiError {
   readonly code: string;
-  /** Seconds until a rate limit lifts, when the server says. */
+  /** Seconds until a rate limit lifts, when the source says. */
   readonly retryAfterSeconds?: number;
 
   constructor(status: number, code: string, message: string, retryAfterSeconds?: number) {
@@ -221,94 +313,134 @@ export class IndexRequestError extends ApiError {
   }
 }
 
-async function readJson<T>(url: string): Promise<T | undefined> {
-  const res = await fetch(url, { cache: "no-store", credentials: "same-origin" });
-  if (res.status === 404) return undefined;
-  if (res.status === 401) throw new ApiError(401, SIGN_IN_PRIVATE);
-  if (!res.ok) throw new ApiError(res.status, `could not read ${url} (${res.status})`);
-  return (await res.json()) as T;
+/** The run for a commit as the status shows it, or undefined when no run was started here and the commit is not kept. */
+export async function readStatus(ref: HostedRef): Promise<IndexStatus | undefined> {
+  const repo = `${ref.owner}/${ref.repo}`;
+  let account: string | undefined;
+  if (ref.private) {
+    const me = await authMe();
+    if (!me.signedIn || me.login === undefined) return undefined;
+    account = me.login;
+  }
+  const run = latestRun(commitRequest(ref, account));
+  if (run?.state === "running") {
+    const p = run.progress;
+    return { repo, sha: ref.sha, state: "running", ...(p?.phase !== undefined ? { phase: p.phase } : {}), ...(p?.done !== undefined ? { done: p.done } : {}), ...(p?.total !== undefined ? { total: p.total } : {}) };
+  }
+  if (run?.state === "failed" && run.error) {
+    return { repo, sha: ref.sha, state: "failed", error: { code: run.error.code, message: run.error.message } };
+  }
+  return (await keptIndex(projectIdOf(ref))) ? { repo, sha: ref.sha, state: "done" } : undefined;
 }
 
-/**
- * The status of one run, or undefined when no run has written one for that commit. It is read through the API
- * (GET /api/status, never cached), not from the storage: the storage's edge copy can lag behind a running job. A private
- * run's status is asked for with visibility=private, which needs the signed-in user.
- */
-export function readStatus(ref: HostedRef): Promise<IndexStatus | undefined> {
-  const repo = encodeURIComponent(`${ref.owner}/${ref.repo}`);
-  const visibility = ref.private ? "&visibility=private" : "";
-  return readJson<IndexStatus>(`${apiBase()}/api/status?repo=${repo}&sha=${ref.sha}${visibility}`);
+/** Saved public indexes of a repository, newest first, as the latest-index record. */
+function toLatest(s: SavedIndex): LatestIndex {
+  return { repo: `${s.owner}/${s.repo}`, sha: s.sha, ...(s.ref !== undefined ? { ref: s.ref } : {}), indexedAt: s.meta.capturedAt, nodes: s.meta.nodes, files: s.meta.files };
 }
 
-/** The newest finished index of a repository, or undefined when none has finished. */
-export function readLatest(root: string, owner: string, repo: string): Promise<LatestIndex | undefined> {
-  return readJson<LatestIndex>(`${root}gh/${owner}/${repo}/latest.json`);
+function sameRepo(s: SavedIndex, owner: string, repo: string): boolean {
+  return s.owner.toLowerCase() === owner.toLowerCase() && s.repo.toLowerCase() === repo.toLowerCase();
 }
 
-/** The storage key of a ref's pointer under a repository folder, as the Worker is asked for it (the stored key is encoded once, the URL twice). */
+/** The newest saved public index of a repository, or undefined when none is kept in this browser. */
+export async function readLatest(_root: string, owner: string, repo: string): Promise<LatestIndex | undefined> {
+  const found = (await listSavedIndexes()).find((s) => !s.private && sameRepo(s, owner, repo));
+  return found ? toLatest(found) : undefined;
+}
+
+/** The newest saved private index of a repository the signed-in account saved, or undefined. Signed out is a 401. */
+export async function readPrivateLatest(owner: string, repo: string): Promise<LatestIndex | undefined> {
+  const me = await authMe();
+  if (!me.signedIn || me.login === undefined) throw new ApiError(401, SIGN_IN_PRIVATE);
+  const found = (await listSavedIndexes()).find((s) => s.private && sameRepo(s, owner, repo) && (privateOwnerOf(s.id) ?? "").toLowerCase() === me.login?.toLowerCase());
+  return found ? toLatest(found) : undefined;
+}
+
+/** The storage key of a ref's pointer under a repository folder. Kept for the pages' tests; nothing reads it any more. */
 export function refPointerUrl(root: string, owner: string, repo: string, ref: string): string {
   const name = ref === "@default" ? "%40default" : encodeURIComponent(encodeURIComponent(ref));
   return `${root}gh/${owner}/${repo}/refs/${name}.json`;
 }
 
-/** Where a branch pointed when it was last indexed (public), or undefined when it was never indexed here. */
-export function readRefPointer(root: string, owner: string, repo: string, ref: string): Promise<RefPointer | undefined> {
-  return readJson<RefPointer>(refPointerUrl(root, owner, repo, ref));
+/** Where a branch pointed when it was last indexed in this browser (public), or undefined when it was never indexed here. */
+export async function readRefPointer(_root: string, owner: string, repo: string, ref: string): Promise<RefPointer | undefined> {
+  const found = (await listSavedIndexes()).find((s) => !s.private && s.ref === ref && sameRepo(s, owner, repo));
+  return found ? { ref, sha: found.sha, indexedAt: found.meta.capturedAt } : undefined;
 }
 
-/** The same for a private repository the signed-in user can read. */
-export function readPrivateRefPointer(owner: string, repo: string, ref: string): Promise<RefPointer | undefined> {
-  const name = encodeURIComponent(`${owner}/${repo}`);
-  return readJson<RefPointer>(`${apiBase()}/api/private/latest?repo=${name}&ref=${encodeURIComponent(ref)}`);
+/** The same for a private repository the signed-in account saved. Signed out is a 401. */
+export async function readPrivateRefPointer(owner: string, repo: string, ref: string): Promise<RefPointer | undefined> {
+  const me = await authMe();
+  if (!me.signedIn || me.login === undefined) throw new ApiError(401, SIGN_IN_PRIVATE);
+  const found = (await listSavedIndexes()).find((s) => s.private && s.ref === ref && sameRepo(s, owner, repo) && (privateOwnerOf(s.id) ?? "").toLowerCase() === me.login?.toLowerCase());
+  return found ? { ref, sha: found.sha, indexedAt: found.meta.capturedAt } : undefined;
 }
 
-/** meta.json of an indexed commit: the ref it was taken from (newer indexes) and when. Public commits only. */
-export async function readIndexMeta(root: string, ref: HostedRef): Promise<{ ref?: string; capturedAt?: string } | undefined> {
+/** meta of an indexed commit saved in this browser: the ref it was taken from and when. Public commits only. */
+export async function readIndexMeta(_root: string, ref: HostedRef): Promise<{ ref?: string; capturedAt?: string } | undefined> {
   if (ref.private) return undefined;
-  return readJson<{ ref?: string; capturedAt?: string }>(`${indexBase(root, ref)}meta.json`);
+  const saved = await readSavedIndex(projectIdOf(ref)).catch(() => undefined);
+  if (!saved) return undefined;
+  return { ...(saved.ref !== undefined ? { ref: saved.ref } : {}), capturedAt: saved.meta.capturedAt };
 }
 
-/** The newest finished private index of a repository the signed-in user can read, or undefined when there is none. */
-export function readPrivateLatest(owner: string, repo: string): Promise<LatestIndex | undefined> {
-  const name = encodeURIComponent(`${owner}/${repo}`);
-  return readJson<LatestIndex>(`${apiBase()}/api/private/latest?repo=${name}`);
-}
-
-/** The newest finished indexes, from meta/recent.json. Entries that do not parse are left out. */
-export async function recentIndexes(root: string): Promise<RecentIndex[]> {
-  const list = await readJson<unknown>(`${root}meta/recent.json`);
-  if (!Array.isArray(list)) return [];
+/**
+ * The saved indexes, newest first. Private ones are listed only to the signed-in account that saved them. Signed out, a
+ * private index is not listed at all.
+ */
+export async function recentIndexes(_root?: string): Promise<RecentIndex[]> {
+  const saved = await listSavedIndexes().catch((): SavedIndex[] => []);
+  const hasPrivate = saved.some((s) => s.private);
+  const me = hasPrivate ? await authMe() : undefined;
   const out: RecentIndex[] = [];
-  for (const entry of list as Partial<RecentIndex>[]) {
-    const [owner, repo] = typeof entry.repo === "string" ? entry.repo.split("/") : [];
-    if (owner === undefined || repo === undefined || !isRepoName(owner, repo)) continue;
-    if (typeof entry.sha !== "string" || !SHA.test(entry.sha)) continue;
-    if (typeof entry.indexedAt !== "string" || typeof entry.nodes !== "number" || typeof entry.files !== "number") continue;
-    out.push({ repo: `${owner}/${repo}`, sha: entry.sha, indexedAt: entry.indexedAt, nodes: entry.nodes, files: entry.files });
+  for (const s of saved) {
+    if (s.private && !(me?.signedIn && me.login !== undefined && (privateOwnerOf(s.id) ?? "").toLowerCase() === me.login.toLowerCase())) continue;
+    out.push({
+      repo: `${s.owner}/${s.repo}`,
+      sha: s.sha,
+      indexedAt: s.meta.capturedAt,
+      nodes: s.meta.nodes,
+      files: s.meta.files,
+      private: s.private,
+    });
   }
   return out;
 }
 
-/** Asks the server to index a repository, at a commit when `ref` is given. Throws an IndexRequestError on a 4xx or a dropped request. */
-export async function requestIndex(repo: string, ref?: string): Promise<IndexReply> {
-  let res: Response;
+/**
+ * Starts an index run for a repository in this browser. A private run is started for the signed-in account (401 when not
+ * signed in). Shares a run already going for the same repository, ref and account.
+ */
+export async function startHostedIndex(req: { owner: string; repo: string; ref?: string; private?: boolean }): Promise<IndexRun> {
+  if (!req.private) return startIndexRun({ owner: req.owner, repo: req.repo, ...(req.ref !== undefined ? { ref: req.ref } : {}) });
+  const me = await authMe();
+  if (!me.signedIn || me.login === undefined) throw new ApiError(401, SIGN_IN_PRIVATE);
+  return startIndexRun({ owner: req.owner, repo: req.repo, ...(req.ref !== undefined ? { ref: req.ref } : {}), private: true, account: me.login });
+}
+
+/**
+ * Indexes a repository in this browser at a commit, or at the ref when one is given (default: the repository's default branch),
+ * and waits for it to finish. A failure rejects with an IndexRequestError carrying the code and any retry wait.
+ * `opts.private` runs it as a private repository (needs a 40-hex ref and the signed-in account).
+ */
+export async function requestIndex(repo: string, ref?: string, opts: { private?: boolean } = {}): Promise<IndexReply> {
+  const [owner = "", name = ""] = repo.split("/");
+  if (!isRepoName(owner, name)) throw new IndexRequestError(400, "bad_repo", `not a repository: ${repo}`);
+  let done: IndexedRun;
   try {
-    res = await fetch(`${apiBase()}/api/index`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(ref === undefined ? { repo } : { repo, ref }),
-      credentials: "same-origin",
-    });
-  } catch {
-    throw new IndexRequestError(0, "network", "Could not reach the indexing service");
+    const run = await startHostedIndex({ owner, repo: name, ...(ref !== undefined ? { ref } : {}), private: opts.private === true });
+    done = await run.result;
+  } catch (e) {
+    throw toRequestError(e);
   }
-  const data = (await res.json().catch(() => ({}))) as Partial<IndexReply> & {
-    error?: { code?: string; message?: string; retryAfterSeconds?: number };
+  return {
+    state: "done",
+    repo: `${done.owner}/${done.repo}`,
+    sha: done.sha,
+    ...(done.ref !== undefined ? { ref: done.ref } : {}),
+    upToDate: false,
+    visibility: done.private ? "private" : "public",
   };
-  if (res.status === 200 || res.status === 202) return data as IndexReply;
-  throw new IndexRequestError(res.status, data.error?.code ?? "request_failed", data.error?.message ?? `indexing request failed (${res.status})`,
-    typeof data.error?.retryAfterSeconds === "number" ? data.error.retryAfterSeconds : undefined,
-  );
 }
 
 /**
@@ -331,10 +463,20 @@ export async function authMe(): Promise<AuthState> {
   }
 }
 
-/** Ends the session: POST /api/auth/logout clears the cookie. */
+/**
+ * Ends the session. The private indexes saved in this browser are removed first, whether or not the server accepts the
+ * sign-out, so none stays behind for the next visitor.
+ */
 export async function signOut(): Promise<void> {
+  let cleared: unknown;
+  try {
+    await forgetPrivateIndexes();
+  } catch (e) {
+    cleared = e;
+  }
   const res = await fetch(`${apiBase()}/api/auth/logout`, { method: "POST", cache: "no-store", credentials: "same-origin" });
   if (!res.ok) throw new ApiError(res.status, `sign-out failed (${res.status})`);
+  if (cleared !== undefined) throw new ApiError(500, messageOf(cleared, "the saved private indexes could not be removed"));
 }
 
 /** The repositories the Insight app can see for the signed-in user (the first page of each installation). */
@@ -410,7 +552,7 @@ function identifyHosted(projectId: string, project: Project): Project {
 function projectOf(entry: RecentIndex): Project {
   const [owner = "", repo = ""] = entry.repo.split("/");
   return {
-    id: projectIdOf({ owner, repo, sha: entry.sha }),
+    id: projectIdOf({ owner, repo, sha: entry.sha, private: entry.private === true }),
     name: entry.repo,
     addedAt: entry.indexedAt,
     source: { kind: "git", url: `https://github.com/${entry.repo}` },
@@ -420,9 +562,7 @@ function projectOf(entry: RecentIndex): Project {
   };
 }
 
-const root = storageRoot();
-
-const readOnlyStatic = makeStaticApi(hostedBaseFor(root), {
+const readOnlyStatic = makeStaticApi(hostedBaseFor(""), {
   sourceFor: rawSource,
   identify: identifyHosted,
   readOnlyMessage: "Hosted indexes are read-only. Run Insight locally to add projects and re-index.",
@@ -432,15 +572,14 @@ const readOnlyStatic = makeStaticApi(hostedBaseFor(root), {
 export const hostedApi = {
   ...readOnlyStatic,
   health: async () => ({ ok: true, version: "hosted" }),
-  projects: async (): Promise<Project[]> => (await recentIndexes(root)).map(projectOf),
-  /** Indexes a GitHub repository at the commit the server picks. `url` takes the same forms the home page does. */
+  projects: async (): Promise<Project[]> => (await recentIndexes()).map(projectOf),
+  /** Indexes a GitHub repository in this browser at its default branch. `url` takes the same forms the home page does. */
   add: async (body: { path?: string; url?: string; name?: string; allowBuildTools: boolean }): Promise<Project> => {
     const parsed = parseRepoInput(body.url ?? "");
     if (!parsed.ok) throw new ApiError(400, parsed.error);
     const repo = `${parsed.owner}/${parsed.repo}`;
     const reply = await requestIndex(repo);
-    if (reply.state === "failed") throw new IndexRequestError(200, reply.error?.code ?? "index_failed", reply.error?.message ?? `Indexing ${repo} failed.`);
     const id = projectIdOf({ owner: parsed.owner, repo: parsed.repo, sha: reply.sha, private: reply.visibility === "private" });
-    return identifyHosted(id, projectOf({ repo, sha: reply.sha, indexedAt: new Date().toISOString(), nodes: 0, files: 0 }));
+    return identifyHosted(id, projectOf({ repo, sha: reply.sha, indexedAt: new Date().toISOString(), nodes: 0, files: 0, private: reply.visibility === "private" }));
   },
 };
