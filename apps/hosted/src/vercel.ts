@@ -6,6 +6,7 @@
 // or, failing that, from the path.
 import { waitUntil } from "@vercel/functions";
 import { handleCallback, handleLogin, handleLogout, handleMe } from "./auth.js";
+import { handleArchive } from "./archive.js";
 import { handleCoupling } from "./coupling.js";
 import { buildDeps, storageFromEnv } from "./env.js";
 import { handleHealth, handleIndex, handleStatus } from "./indexer.js";
@@ -24,7 +25,8 @@ export type Route =
   | "private-grant"
   | "private-source"
   | "private-latest"
-  | "private-repos";
+  | "private-repos"
+  | "private-archive";
 
 const ROUTE_NAMES: readonly Route[] = [
   "index",
@@ -39,6 +41,7 @@ const ROUTE_NAMES: readonly Route[] = [
   "private-source",
   "private-latest",
   "private-repos",
+  "private-archive",
 ];
 const PATHS: Record<string, Route> = {
   "/api/index": "index",
@@ -53,6 +56,7 @@ const PATHS: Record<string, Route> = {
   "/api/private/source": "private-source",
   "/api/private/latest": "private-latest",
   "/api/private/repos": "private-repos",
+  "/api/private/archive": "private-archive",
 };
 
 /** The route a request addresses: its `route` parameter when present, else its path. */
@@ -94,6 +98,8 @@ export async function handleRequest(request: Request): Promise<Response> {
         return await handleLatest(request, { env, fetch: fetchFn, now: () => Date.now(), storage: storageFromEnv(env) });
       case "private-repos":
         return await handleRepos(request, { env, fetch: fetchFn, now: () => Date.now() });
+      case "private-archive":
+        return await handleArchive(request, { env, fetch: fetchFn, now: () => Date.now() });
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

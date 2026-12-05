@@ -38,6 +38,7 @@ const API_ROUTES = [
   { src: "/api/private/source", route: "private-source" },
   { src: "/api/private/latest", route: "private-latest" },
   { src: "/api/private/repos", route: "private-repos" },
+  { src: "/api/private/archive", route: "private-archive" },
 ];
 
 function fail(message) {
