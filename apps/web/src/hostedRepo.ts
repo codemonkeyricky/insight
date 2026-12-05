@@ -101,8 +101,8 @@ export function phaseLabel(phase: string | undefined): string {
   return PHASE_LABELS[phase] ?? phase;
 }
 
-/** What the user reads when an index did not finish, by the error code the server or the page gave. */
-export function indexErrorText(code: string, repo: string, fallback?: string, branch?: string): string {
+/** What the user reads when an index did not finish, by the error code the browser's indexer or the page gave. */
+export function indexErrorText(code: string, repo: string, fallback?: string, branch?: string, retryAfterSeconds?: number): string {
   switch (code) {
     case "not_found":
       // The server words a missing ref "ref <name> was not found in <repo>".
@@ -110,10 +110,18 @@ export function indexErrorText(code: string, repo: string, fallback?: string, br
       return `No public GitHub repository named ${repo}. Check the spelling. A private one needs sign-in and the Insight app installed on it.`;
     case "auth_required":
       return `${repo} is private. Sign in with GitHub to index it.`;
+    case "forbidden":
+      return fallback ?? "This private index was saved by another account. Sign in as that account to view it";
     case "too_large":
-      return `${repo} is too large to index on the free hosted tier.`;
-    case "rate_limited":
-      return "Too many indexing requests right now. Try again in a little while.";
+      return `${repo} is too large to index in this browser.`;
+    case "rate_limited": {
+      const base = "Too many GitHub requests from this browser right now. Signed-out visitors get about 60 GitHub API calls an hour, so wait before trying again.";
+      return retryAfterSeconds === undefined ? base : `${base} Resets in about ${waitText(retryAfterSeconds)}.`;
+    }
+    case "worker_failed":
+      return "The indexer stopped before it finished. Try again.";
+    case "worker_unavailable":
+      return fallback ?? "This browser cannot run the indexer (it needs Web Workers).";
     case "bad_request":
       return "That is not a GitHub repository this page can index.";
     case "upstream_error":
@@ -121,10 +129,31 @@ export function indexErrorText(code: string, repo: string, fallback?: string, br
     case "timeout":
       return `Indexing ${repo} took longer than the time limit and was stopped.`;
     case "network":
-      return "Could not reach the indexing service. Check your connection and try again.";
+      return "Could not read the repository from GitHub. Check your connection and try again.";
     default:
-      return fallback ?? `Indexing ${repo} failed on the server.`;
+      return fallback ?? `Indexing ${repo} failed.`;
   }
+}
+
+/** A failed run or request as a page shows it: its code, the text to read, and the wait when a rate limit gave one. */
+export interface IndexFailure {
+  code: string;
+  text: string;
+  retryAfterSeconds?: number;
+}
+
+const STATUS_CODE: Record<number, string> = { 401: "auth_required", 403: "forbidden", 404: "not_found", 413: "too_large", 429: "rate_limited" };
+
+/**
+ * The failure of a run or request, by its shape: an index run's error (code, retryAfter), an index request's error (code,
+ * retryAfterSeconds) or an access error (HTTP status). Anything else is index_failed with its own message.
+ */
+export function failureOf(e: unknown, repo: string, branch?: string): IndexFailure {
+  const err = (typeof e === "object" && e !== null ? e : {}) as { code?: unknown; status?: unknown; message?: unknown; retryAfter?: unknown; retryAfterSeconds?: unknown };
+  const message = typeof err.message === "string" && err.message !== "" ? err.message : undefined;
+  const code = typeof err.code === "string" ? err.code : typeof err.status === "number" ? (STATUS_CODE[err.status] ?? "index_failed") : "index_failed";
+  const wait = typeof err.retryAfterSeconds === "number" ? err.retryAfterSeconds : typeof err.retryAfter === "number" ? err.retryAfter : undefined;
+  return { code, text: indexErrorText(code, repo, message, branch, wait), ...(wait !== undefined ? { retryAfterSeconds: wait } : {}) };
 }
 
 /** The code of a failed sign-in, from the `auth_error=<code>` query of the hash the callback returns to, or undefined. */

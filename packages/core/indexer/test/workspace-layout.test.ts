@@ -127,20 +127,22 @@ describe("workspace layout", () => {
     expect(violations, violations.join("\n")).toEqual([]);
   });
 
-  it("rule 3: apps/hosted lists every frontend and lens package", () => {
-    const hosted = byName.get("@insight/hosted");
-    expect(hosted, "@insight/hosted not found under apps/").toBeDefined();
-    const listed = new Set(Object.keys(hosted?.manifest.dependencies ?? {}).filter((d) => d.startsWith("@insight/")));
+  it("rule 3: apps/hosted and apps/browser-indexer list every frontend and lens package", () => {
     const plugins = workspaces.filter((w) => w.category === "frontend" || w.category === "lens").map((w) => w.name);
-    // The rule is about the plugin entries: every frontend and lens package is listed. Other @insight/* entries
-    // (apps such as @insight/export) are not plugins and are not checked here.
-    const missing = plugins.filter((p) => !listed.has(p));
-    const unknown = [...listed].filter((d) => !byName.has(d));
-    const problems = [
-      ...missing.map((p) => `@insight/hosted is missing dependency ${p}`),
-      ...unknown.map((d) => `@insight/hosted lists ${d}, which is not a workspace package`),
-    ];
-    expect(problems, problems.join("\n")).toEqual([]);
+    for (const appName of ["@insight/hosted", "@insight/browser-indexer"]) {
+      const app = byName.get(appName);
+      expect(app, `${appName} not found under apps/`).toBeDefined();
+      const listed = new Set(Object.keys(app?.manifest.dependencies ?? {}).filter((d) => d.startsWith("@insight/")));
+      // The rule is about the plugin entries: every frontend and lens package is listed. Other @insight/* entries
+      // (apps such as @insight/export) are not plugins and are not checked here.
+      const missing = plugins.filter((p) => !listed.has(p));
+      const unknown = [...listed].filter((d) => !byName.has(d));
+      const problems = [
+        ...missing.map((p) => `${appName} is missing dependency ${p}`),
+        ...unknown.map((d) => `${appName} lists ${d}, which is not a workspace package`),
+      ];
+      expect(problems, problems.join("\n")).toEqual([]);
+    }
   });
 
   it("rule 5: nothing under packages/** depends on anything under apps/**", () => {

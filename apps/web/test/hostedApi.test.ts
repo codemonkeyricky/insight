@@ -1,31 +1,17 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/apiError";
-import {
-  hostedApi,
-  hostedBaseFor,
-  indexBase,
-  parseProjectId,
-  projectIdOf,
-  rawSourceUrl,
-  recentIndexes,
-  readStatus,
-  requestIndex,
-  IndexRequestError,
-  type HostedRef,
-} from "../src/hostedApi";
+import { startIndexRun } from "../src/indexClient";
+import { hostedApi, hostedBaseFor, parseProjectId, projectIdOf, rawSourceUrl, readStatus, recentIndexes, requestIndex, IndexRequestError, type HostedRef } from "../src/hostedApi";
+import { doneFor, errorFor, FakeWorker, resetFakes, seedIndex, SHA, SHA2, useFakeWorkers } from "./indexFakes";
 
-const SHA = "a".repeat(40);
-const SHA2 = "b".repeat(40);
 const ROOT = "https://storage.test/";
 
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => useFakeWorkers());
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-}
-
-/** The project.json every read of a project loads first. */
-const PROJECT_JSON = { project: { id: "x", name: "x", addedAt: "t", source: { kind: "path", path: "/local" }, allowBuildTools: false, status: "idle", queued: false }, overview: { project: {} } };
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await resetFakes();
+});
 
 describe("hosted project ids", () => {
   it("round-trips dotted and hyphenated names", () => {
@@ -52,10 +38,11 @@ describe("hosted project ids", () => {
     expect(parseProjectId(`gh~-o~r~${SHA}`)).toBeUndefined();
   });
 
-  it("names a commit's files under the storage root", () => {
-    const base = hostedBaseFor(ROOT)(projectIdOf({ owner: "codemonkeyricky", repo: "insight", sha: SHA }));
-    expect(base).toBe(`${ROOT}gh/codemonkeyricky/insight/${SHA}/`);
-    expect(indexBase(ROOT, { owner: "o", repo: "r", sha: SHA })).toBe(`${ROOT}gh/o/r/${SHA}/`);
+  it("names a kept commit's files under its saved base, not under the storage root", async () => {
+    const id = await seedIndex({ owner: "codemonkeyricky", repo: "insight", sha: SHA });
+    const base = await hostedBaseFor(ROOT)(id);
+    expect(base).toBe(`saved:${id}/`);
+    expect(base.startsWith(ROOT)).toBe(false);
   });
 
   it("baseFor refuses an id that is not hosted", () => {
@@ -72,88 +59,109 @@ describe("raw source urls", () => {
 });
 
 describe("hostedApi reads", () => {
-  it("reads a source file from GitHub once and encodes its path", async () => {
-    const id = projectIdOf({ owner: "src", repo: "fetch", sha: SHA });
+  it("reads a source file from GitHub once, encodes its path, and never fetches the storage root", async () => {
+    const id = await seedIndex({ owner: "src", repo: "fetch", sha: SHA });
     const fetchMock = vi.fn(async (url: string) => {
-      if (url.endsWith("/project.json")) return json(PROJECT_JSON);
-      if (url.endsWith("/src/my%20dir/a%23b.ts")) return new Response("one\ntwo\nthree", { status: 200 });
+      if (url === `https://raw.githubusercontent.com/src/fetch/${SHA}/src/my%20dir/a%23b.ts`) return new Response("one\ntwo\nthree", { status: 200 });
       return new Response("nope", { status: 404 });
     });
     vi.stubGlobal("fetch", fetchMock);
     const first = await hostedApi.source(id, "src/my dir/a#b.ts", 2, 2, 0);
     expect(first.lines).toEqual(["two"]);
     await hostedApi.source(id, "src/my dir/a#b.ts", 1, 1, 0);
-    const rawCalls = fetchMock.mock.calls.filter(([u]) => String(u).startsWith("https://raw.githubusercontent.com/"));
-    expect(rawCalls).toHaveLength(1);
-    expect(String(rawCalls[0]?.[0])).toBe(`https://raw.githubusercontent.com/src/fetch/${SHA}/src/my%20dir/a%23b.ts`);
+    expect(fetchMock.mock.calls.map(([u]) => String(u))).toEqual([`https://raw.githubusercontent.com/src/fetch/${SHA}/src/my%20dir/a%23b.ts`]);
   });
 
   it("answers a file GitHub does not have with 404", async () => {
-    const id = projectIdOf({ owner: "src", repo: "missing", sha: SHA });
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.endsWith("/project.json") ? json(PROJECT_JSON) : new Response("nope", { status: 404 }))));
+    const id = await seedIndex({ owner: "src", repo: "missing", sha: SHA });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 404 })));
     await expect(hostedApi.source(id, "gone.ts", 1, 1)).rejects.toMatchObject({ status: 404 });
   });
 
   it("refuses writes with 405 and a hosted message", async () => {
     await expect(hostedApi.reindex("gh~o~r~" + SHA)).rejects.toMatchObject({ status: 405 });
   });
+
+  it("indexes a commit that was never indexed here when its project is opened", async () => {
+    const id = projectIdOf({ owner: "octo", repo: "fresh", sha: SHA });
+    const opening = hostedBaseFor("")(id);
+    await vi.waitFor(() => expect(FakeWorker.made).toHaveLength(1));
+    const [worker] = FakeWorker.made;
+    expect(worker?.request).toMatchObject({ owner: "octo", repo: "fresh", ref: SHA, private: false });
+    if (worker) doneFor(worker, { sha: SHA });
+    expect(await opening).toBe(`saved:${id}/`);
+    expect((await hostedApi.project(id)).name).toBe("octo/fresh");
+  });
 });
 
 describe("run status through the api", () => {
-  it("reads a run's status from /api/status, not from the storage root", async () => {
-    const fetchMock = vi.fn(async () => json({ repo: "o/r", sha: SHA, state: "running", phase: "scan", startedAt: "t", updatedAt: "t" }));
-    vi.stubGlobal("fetch", fetchMock);
-    const status = await readStatus({ owner: "o", repo: "r", sha: SHA });
-    expect(status).toMatchObject({ state: "running", phase: "scan" });
-    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(`/api/status?repo=o%2Fr&sha=${SHA}`);
-    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ cache: "no-store" });
+  it("answers undefined for a commit with no run here and no saved index", async () => {
+    expect(await readStatus({ owner: "octo", repo: "repo", sha: SHA })).toBeUndefined();
   });
 
-  it("answers undefined when the api has no status for the commit", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response('{"error":{"code":"not_found"}}', { status: 404 })));
-    expect(await readStatus({ owner: "o", repo: "r", sha: SHA })).toBeUndefined();
+  it("reports a run started in this tab, with its latest phase", async () => {
+    startIndexRun({ owner: "octo", repo: "repo", ref: SHA });
+    const [worker] = FakeWorker.made;
+    worker?.send({ type: "progress", id: worker.request.id, phase: "scan", done: 2, total: 5 });
+    expect(await readStatus({ owner: "octo", repo: "repo", sha: SHA })).toEqual({ repo: "octo/repo", sha: SHA, state: "running", phase: "scan", done: 2, total: 5 });
+  });
+
+  it("reports a kept commit as done", async () => {
+    await seedIndex({ owner: "octo", repo: "repo", sha: SHA });
+    expect(await readStatus({ owner: "octo", repo: "repo", sha: SHA })).toEqual({ repo: "octo/repo", sha: SHA, state: "done" });
   });
 });
 
 describe("recent indexes and index requests", () => {
-  it("keeps only the entries that parse", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        json([
-          { repo: "codemonkeyricky/insight", sha: SHA, indexedAt: "2026-11-10T00:00:00Z", nodes: 10, files: 3 },
-          { repo: "bad", sha: SHA, indexedAt: "x", nodes: 1, files: 1 },
-          { repo: "o/r", sha: "short", indexedAt: "x", nodes: 1, files: 1 },
-          { repo: "o/r", sha: SHA, indexedAt: "x", nodes: "many", files: 1 },
-        ]),
-      ),
-    );
+  it("lists the saved public indexes", async () => {
+    await seedIndex({ owner: "codemonkeyricky", repo: "insight", sha: SHA });
+    await seedIndex({ owner: "o", repo: "r", sha: SHA2 });
     const list = await recentIndexes(ROOT);
-    expect(list).toEqual([{ repo: "codemonkeyricky/insight", sha: SHA, indexedAt: "2026-11-10T00:00:00Z", nodes: 10, files: 3 }]);
+    expect(list).toHaveLength(2);
+    expect(list).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ repo: "codemonkeyricky/insight", sha: SHA, nodes: 10, files: 1, private: false }),
+        expect.objectContaining({ repo: "o/r", sha: SHA2, nodes: 10, files: 1, private: false }),
+      ]),
+    );
   });
 
-  it("treats a missing recent file as empty", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 404 })));
-    expect(await recentIndexes(ROOT)).toEqual([]);
+  it("answers an empty list when the saved store cannot be opened", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+    await resetFakes();
+    expect(await recentIndexes()).toEqual([]);
   });
 
-  it("posts an index request and returns the reply", async () => {
-    const fetchMock = vi.fn(async () => json({ state: "running", repo: "o/r", sha: SHA }, 202));
-    vi.stubGlobal("fetch", fetchMock);
-    expect(await requestIndex("o/r", SHA)).toEqual({ state: "running", repo: "o/r", sha: SHA });
-    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(JSON.parse(String(init.body))).toEqual({ repo: "o/r", ref: SHA });
+  it("runs an index request in the browser and returns the reply", async () => {
+    const reply = requestIndex("octo/repo", SHA);
+    await vi.waitFor(() => expect(FakeWorker.made).toHaveLength(1));
+    const [worker] = FakeWorker.made;
+    expect(worker?.request).toMatchObject({ owner: "octo", repo: "repo", ref: SHA });
+    if (worker) doneFor(worker, { sha: SHA });
+    await expect(reply).resolves.toMatchObject({ state: "done", repo: "octo/repo", sha: SHA, upToDate: false, visibility: "public" });
   });
 
-  it("throws the server's code on a 4xx", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json({ error: { code: "too_large", message: "too big" } }, 413)));
-    const err = await requestIndex("o/r").catch((e: unknown) => e);
+  it("throws the worker's code, status and message on a repository that is too large", async () => {
+    const failed = requestIndex("octo/repo").catch((e: unknown) => e);
+    await vi.waitFor(() => expect(FakeWorker.made).toHaveLength(1));
+    if (FakeWorker.made[0]) errorFor(FakeWorker.made[0], "too_large", "too big");
+    const err = await failed;
     expect(err).toBeInstanceOf(IndexRequestError);
     expect(err).toMatchObject({ status: 413, code: "too_large", message: "too big" });
   });
 
-  it("reports a dropped request as network", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
-    await expect(requestIndex("o/r")).rejects.toMatchObject({ code: "network" });
+  it("reports a worker that crashes as a failed index request", async () => {
+    const failed = requestIndex("octo/repo").catch((e: unknown) => e);
+    await vi.waitFor(() => expect(FakeWorker.made).toHaveLength(1));
+    FakeWorker.made[0]?.crash();
+    await expect(failed).resolves.toMatchObject({ code: "worker_failed" });
+  });
+
+  it("adds a public repository and returns its gh~ project", async () => {
+    const added = hostedApi.add({ url: "octo/repo", allowBuildTools: false });
+    await vi.waitFor(() => expect(FakeWorker.made).toHaveLength(1));
+    if (FakeWorker.made[0]) doneFor(FakeWorker.made[0], { sha: SHA });
+    const project = await added;
+    expect(project.id).toBe(`gh~octo~repo~${SHA}`);
   });
 });

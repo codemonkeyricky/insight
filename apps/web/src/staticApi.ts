@@ -64,18 +64,40 @@ const DEMO_READ_ONLY = "This is a read-only demo. Run Insight locally to add pro
 /** One cache for every base, so keys carry the base and no two projects share an entry. */
 const cache = new Map<string, Promise<unknown>>();
 
-/** A JSON file under a base URL. A failed load is not kept, so a retry can succeed. */
+/**
+ * A base that names a saved index in the browser's store rather than a URL: "saved:<project id>/". The hosted build gives
+ * these for the indexes it keeps in IndexedDB; the demo never does.
+ */
+export const SAVED_PREFIX = "saved:";
+
+let savedFileReader: ((id: string, name: string) => Promise<string | undefined>) | undefined;
+
+/** Hosted only: reads one file of a saved index as text, or undefined when the index or the file is not there. */
+export function setSavedFileReader(reader: ((id: string, name: string) => Promise<string | undefined>) | undefined): void {
+  savedFileReader = reader;
+}
+
+async function loadSaved<T>(base: string, name: string): Promise<T> {
+  const id = base.slice(SAVED_PREFIX.length).replace(/\/$/, "");
+  const text = savedFileReader ? await savedFileReader(id, name) : undefined;
+  if (text === undefined) throw new ApiError(404, `project data ${name} is missing (404)`);
+  return JSON.parse(text) as T;
+}
+
+/** A JSON file under a base URL (or a saved index). A failed load is not kept, so a retry can succeed. */
 function loadFrom<T>(base: string, name: string): Promise<T> {
   const key = base + name;
   let hit = cache.get(key) as Promise<T> | undefined;
   if (!hit) {
-    hit = fetch(key).then((res) => {
-      // A host that answers an unknown path with its HTML page has no such file, the same as a 404.
-      const isPage = (res.headers.get("content-type") ?? "").includes("text/html");
-      const status = !res.ok ? res.status : isPage ? 404 : 200;
-      if (status !== 200) throw new ApiError(status, `project data ${name} is missing (${status})`);
-      return res.json() as Promise<T>;
-    });
+    hit = base.startsWith(SAVED_PREFIX)
+      ? loadSaved<T>(base, name)
+      : fetch(key).then((res) => {
+          // A host that answers an unknown path with its HTML page has no such file, the same as a 404.
+          const isPage = (res.headers.get("content-type") ?? "").includes("text/html");
+          const status = !res.ok ? res.status : isPage ? 404 : 200;
+          if (status !== 200) throw new ApiError(status, `project data ${name} is missing (${status})`);
+          return res.json() as Promise<T>;
+        });
     cache.set(key, hit);
     hit.catch(() => cache.delete(key));
   }
@@ -91,7 +113,7 @@ interface GraphIndex {
 
 /**
  * The read-only API over one static export per project. `baseFor` names a project's files as a URL base ending in "/", either
- * at once or after a wait (a private project's base is a signed grant). A throw from it is a failed read, as a rejection is.
+ * at once or after a wait (a private project's base is found after its access is checked). A throw from it is a failed read, as a rejection is.
  */
 export function makeStaticApi(baseFor: (projectId: string) => string | Promise<string>, opts: StaticOptions = {}) {
   const baseOf = (projectId: string): Promise<string> => new Promise<string>((resolve) => resolve(baseFor(projectId)));

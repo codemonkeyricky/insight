@@ -2,31 +2,30 @@ import { useEffect, useState } from "react";
 import { hrefView } from "../router";
 import {
   authMe,
-  IndexRequestError,
+  ensureHostedIndex,
   projectIdOf,
   readLatest,
   readPrivateLatest,
   readPrivateRefPointer,
   readRefPointer,
   readStatus,
-  requestIndex,
   signInUrl,
+  startHostedIndex,
   storageRoot,
   type HostedRef,
 } from "../hostedApi";
-import { canRetry, indexErrorText, phaseLabel, REINDEXED_EVENT } from "../hostedRepo";
+import type { IndexedRun, RunProgress } from "../indexClient";
+import { failureOf, phaseLabel, REINDEXED_EVENT, type IndexFailure } from "../hostedRepo";
 import { Workspace } from "../components/Workspace";
-import { watchIndex, type PollStatus } from "../indexPoll";
 
-
-
-type View = { kind: "checking" } | { kind: "running"; status: PollStatus } | { kind: "failed"; code: string; message: string };
+type View = { kind: "checking" } | { kind: "running"; progress: RunProgress | undefined } | { kind: "failed"; failure: IndexFailure };
 
 /** The progress of a run: its phase, and a bar when the run counts its work. */
-function RunProgress({ status }: { status: PollStatus }) {
-  const phase = phaseLabel(status.phase);
-  const hasCount = status.total !== undefined && status.total > 0;
-  const pct = hasCount ? Math.min(100, Math.round(((status.done ?? 0) / status.total!) * 100)) : undefined;
+function RunProgressView({ progress }: { progress: RunProgress | undefined }) {
+  const phase = phaseLabel(progress?.phase);
+  const total = progress?.total;
+  const hasCount = total !== undefined && total > 0;
+  const pct = hasCount ? Math.min(100, Math.round(((progress?.done ?? 0) / total) * 100)) : undefined;
   return (
     <div className="panel index-run">
       <p className="index-phase">
@@ -34,7 +33,7 @@ function RunProgress({ status }: { status: PollStatus }) {
         {hasCount && (
           <span className="muted">
             {" "}
-            {status.done ?? 0} of {status.total}
+            {progress?.done ?? 0} of {total}
           </span>
         )}
       </p>
@@ -49,15 +48,20 @@ function RunProgress({ status }: { status: PollStatus }) {
       >
         <div className={pct === undefined ? "index-bar-fill indeterminate" : "index-bar-fill"} style={pct === undefined ? undefined : { width: `${pct}%` }} />
       </div>
-      <p className="muted small">The page opens the index as soon as it is ready.</p>
+      <p className="muted small">The index is built in this browser. The page opens it as soon as it is ready.</p>
     </div>
   );
 }
 
+/** The project a finished run is for, as the page's ref. */
+function refOf(done: IndexedRun): HostedRef {
+  return { owner: done.owner, repo: done.repo, sha: done.sha, private: done.private };
+}
+
 /**
- * #/gh/<owner>/<repo> and #/gh/<owner>/<repo>@<sha>: opens the repository's index when there is one, or asks the server
- * to index it and follows the run until it is done (then opens it) or fails (then says why). A private index is found
- * only while signed in; a private repository asked for while signed out says so, with a sign-in link.
+ * #/gh/<owner>/<repo>, #/gh/<owner>/<repo>@<sha> and #/gh/<owner>/<repo>@<branch>: opens the repository's index when this browser
+ * has it, or indexes it in this browser and shows that run's progress until it is done (then opens it) or fails (then says why,
+ * with a way to try again). A private index is found only while signed in.
  */
 export function HostedIndexPage({
   owner,
@@ -80,11 +84,12 @@ export function HostedIndexPage({
   const repoName = `${owner}/${repo}`;
 
   useEffect(() => {
-    let cancelled = false;
+    let live = true;
     let stop: (() => void) | undefined;
     const root = storageRoot();
 
     const open = (ref: HostedRef) => {
+      if (!live) return;
       if (branch !== undefined) {
         const id = projectIdOf(ref);
         setOpenId(id);
@@ -93,89 +98,94 @@ export function HostedIndexPage({
       }
       window.location.hash = hrefView(projectIdOf(ref), "flow");
     };
-    const fail = (code: string, message?: string) => {
-      setView({ kind: "failed", code, message: indexErrorText(code, repoName, message, branch) });
+    const fail = (failure: IndexFailure) => {
+      if (live) setView({ kind: "failed", failure });
     };
-    const follow = (ref: HostedRef) => {
-      stop = watchIndex({
-        read: () => readStatus(ref),
-        onProgress: (status) => {
-          if (!cancelled) setView({ kind: "running", status });
-        },
-        onDone: () => {
-          if (!cancelled) open(ref);
-        },
-        onFailed: (error) => {
-          if (!cancelled) fail(error.code, error.message);
-        },
-        onError: () => {
-          if (!cancelled) fail("network");
-        },
+    /** Starts an index run and follows its progress. Resolves with the finished index; rejects with the run's error. */
+    const track = async (req: { owner: string; repo: string; ref?: string; private?: boolean }): Promise<IndexedRun> => {
+      const run = await startHostedIndex(req);
+      if (!live) throw new Error("the page was left");
+      setView({ kind: "running", progress: run.progress });
+      stop = run.onProgress((progress) => {
+        if (live) setView({ kind: "running", progress });
       });
+      try {
+        return await run.result;
+      } finally {
+        stop?.();
+        stop = undefined;
+      }
     };
-    const settle = (reply: { state: "running" | "done" | "failed"; sha: string; error?: { code: string; message: string } }, isPrivate: boolean) => {
-      const ref = { owner, repo, sha: reply.sha, private: isPrivate };
-      if (reply.state === "done") return open(ref);
-      if (reply.state === "failed") return fail(reply.error?.code ?? "index_failed", reply.error?.message);
-      follow(ref);
+    /** A commit: opened when this browser has it, else indexed (public first; a signed-in visitor's private read when that refuses). */
+    const commit = async (commitSha: string) => {
+      const pub: HostedRef = { owner, repo, sha: commitSha, private: false };
+      const priv: HostedRef = { ...pub, private: true };
+      if ((await readStatus(pub))?.state === "done") return open(pub);
+      const me = await authMe();
+      if (me.signedIn && (await readStatus(priv))?.state === "done") {
+        await ensureHostedIndex(projectIdOf(priv));
+        return open(priv);
+      }
+      try {
+        open(refOf(await track({ owner, repo, ref: commitSha })));
+      } catch (e) {
+        const f = failureOf(e, repoName);
+        if (!me.signedIn || (f.code !== "auth_required" && f.code !== "not_found")) throw e;
+        open(refOf(await track({ owner, repo, ref: commitSha, private: true })));
+      }
     };
-    const signedIn = async () => (await authMe()).signedIn;
+    /**
+     * A branch or the default branch: opened when this browser has its latest, else indexed. A public run that the repository
+     * refuses is tried again as the signed-in visitor's private repository (the server resolves the ref).
+     */
+    const named = async (name: string | undefined) => {
+      const me = await authMe();
+      if (name !== undefined) {
+        const pointer = await readRefPointer(root, owner, repo, name);
+        if (!live) return;
+        if (pointer) return open({ owner, repo, sha: pointer.sha });
+        if (me.signedIn) {
+          const priv = await readPrivateRefPointer(owner, repo, name);
+          if (!live) return;
+          if (priv) return open({ owner, repo, sha: priv.sha, private: true });
+        }
+      } else {
+        const latest = await readLatest(root, owner, repo);
+        if (!live) return;
+        if (latest) return open({ owner, repo, sha: latest.sha });
+        if (me.signedIn) {
+          const priv = await readPrivateLatest(owner, repo);
+          if (!live) return;
+          if (priv) return open({ owner, repo, sha: priv.sha, private: true });
+        }
+      }
+      try {
+        open(refOf(await track(name === undefined ? { owner, repo } : { owner, repo, ref: name })));
+      } catch (e) {
+        const f = failureOf(e, repoName, branch);
+        if (!live) return;
+        if (!me.signedIn || (f.code !== "auth_required" && f.code !== "not_found")) return fail(f);
+        try {
+          open(refOf(await track(name === undefined ? { owner, repo, private: true } : { owner, repo, ref: name, private: true })));
+        } catch (p) {
+          fail(failureOf(p, repoName, branch));
+        }
+      }
+    };
 
     const run = async () => {
       setView({ kind: "checking" });
       setOpenId(undefined);
       onOpened?.(undefined);
-      try {
-        if (branch !== undefined) {
-          // Latest of a branch: its pointer first, then (signed in) the private pointer, else ask the server to index it.
-          const pointer = await readRefPointer(root, owner, repo, branch);
-          if (cancelled) return;
-          if (pointer) return open({ owner, repo, sha: pointer.sha });
-          if (await signedIn()) {
-            const priv = await readPrivateRefPointer(owner, repo, branch);
-            if (cancelled) return;
-            if (priv) return open({ owner, repo, sha: priv.sha, private: true });
-          }
-          const reply = await requestIndex(repoName, branch);
-          if (cancelled) return;
-          return settle(reply, reply.visibility === "private");
-        }
-        if (sha) {
-          const pub = { owner, repo, sha };
-          const status = await readStatus(pub);
-          if (cancelled) return;
-          if (status) return settle(status, false);
-          if (await signedIn()) {
-            const priv = await readStatus({ ...pub, private: true });
-            if (cancelled) return;
-            if (priv) return settle(priv, true);
-          }
-          const reply = await requestIndex(repoName, sha);
-          if (cancelled) return;
-          return settle(reply, reply.visibility === "private");
-        }
-        const latest = await readLatest(root, owner, repo);
-        if (cancelled) return;
-        if (latest) return open({ owner, repo, sha: latest.sha });
-        if (await signedIn()) {
-          const priv = await readPrivateLatest(owner, repo);
-          if (cancelled) return;
-          if (priv) return open({ owner, repo, sha: priv.sha, private: true });
-        }
-        const reply = await requestIndex(repoName);
-        if (cancelled) return;
-        return settle(reply, reply.visibility === "private");
-      } catch (err) {
-        if (cancelled) return;
-        if (err instanceof IndexRequestError) fail(err.code, err.message);
-        else fail("network");
-      }
+      if (sha) return commit(sha);
+      return named(branch);
     };
-    void run();
+    run().catch((e: unknown) => fail(failureOf(e, repoName, branch)));
+
     const again = () => setAttempt((n) => n + 1);
     window.addEventListener(REINDEXED_EVENT, again);
     return () => {
-      cancelled = true;
+      live = false;
       stop?.();
       window.removeEventListener(REINDEXED_EVENT, again);
     };
@@ -202,23 +212,16 @@ export function HostedIndexPage({
         </p>
       )}
 
-      {view.kind === "running" && <RunProgress status={view.status} />}
+      {view.kind === "running" && <RunProgressView progress={view.progress} />}
 
       {view.kind === "failed" && (
         <div className="panel index-error" role="alert">
-          {view.code === "auth_required" ? (
-            <p className="error">
-              This repository is private. <a href={signInUrl(window.location.hash || "#/")}>Sign in with GitHub</a>
-            </p>
-          ) : (
-            <p className="error">{view.message}</p>
-          )}
+          <p className="error">{view.failure.text}</p>
           <div className="row">
-            {canRetry(view.code) && (
-              <button type="button" className="add-submit" onClick={() => setAttempt((n) => n + 1)}>
-                Try again
-              </button>
-            )}
+            {view.failure.code === "auth_required" && <a href={signInUrl(window.location.hash || "#/")}>Sign in with GitHub</a>}
+            <button type="button" className="add-submit" onClick={() => setAttempt((n) => n + 1)}>
+              Try again
+            </button>
             <a href="#/">Back to home</a>
           </div>
         </div>

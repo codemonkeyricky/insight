@@ -32,13 +32,13 @@ describe("header sign-in chip", () => {
 describe("hosted home intro", () => {
   it("keeps the public-only copy when sign-in is off", () => {
     expect(homeIntroText(false)).toBe(
-      "Insight reads a public repository and shows its flow, architecture and findings. Indexes are read-only and stay online for anyone to open.",
+      "Insight reads a public GitHub repository in your browser and shows its flow, architecture and findings. Indexes are kept in this browser only.",
     );
   });
 
   it("describes private indexes when sign-in is on", () => {
     expect(homeIntroText(true)).toBe(
-      "Insight reads a GitHub repository and shows its flow, architecture and findings. Public indexes stay online for anyone to open; private ones only for people who can read the repository on GitHub.",
+      "Insight reads a GitHub repository in your browser and shows its flow, architecture and findings. Indexes are kept in this browser; a private one is listed only to the account that indexed it.",
     );
   });
 });

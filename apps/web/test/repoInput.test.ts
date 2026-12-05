@@ -68,7 +68,7 @@ describe("index failures", () => {
     expect(indexErrorText("rate_limited", "o/r")).toMatch(/Too many/);
     expect(indexErrorText("timeout", "o/r")).toMatch(/time limit/);
     expect(indexErrorText("something_new", "o/r", "Server said so.")).toBe("Server said so.");
-    expect(indexErrorText("something_new", "o/r")).toBe("Indexing o/r failed on the server.");
+    expect(indexErrorText("something_new", "o/r")).toBe("Indexing o/r failed.");
   });
 
   it("offers a retry only for transient failures", () => {
