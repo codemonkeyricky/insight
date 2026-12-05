@@ -144,8 +144,28 @@ function scanCandidates(opts: LoadOptions): { candidates: Candidate[]; disabled:
   return { candidates, disabled };
 }
 
+/**
+ * Supplies the module for a plugin entry file, given its absolute path. It throws when it cannot supply the module,
+ * which disables that plugin with the thrown reason.
+ */
+export type ModuleImporter = (file: string) => Promise<Record<string, unknown>>;
+
+let moduleImporter: ModuleImporter | undefined;
+
+/**
+ * Installs the importer used for plugin entry files, or removes it when `undefined` is passed. Hosts that bundle plugins,
+ * such as a browser worker, use it because they cannot import from disk. Returns the previous importer so a caller can restore it.
+ * With no importer set, entries are imported from disk as before.
+ */
+export function setModuleImporter(importer: ModuleImporter | undefined): ModuleImporter | undefined {
+  const previous = moduleImporter;
+  moduleImporter = importer;
+  return previous;
+}
+
 async function importEntry(dir: string, entry: string): Promise<Record<string, unknown>> {
   const file = resolve(dir, entry);
+  if (moduleImporter) return moduleImporter(file);
   if (!existsSync(file)) throw new Error(`entry ${entry} does not exist`);
   return (await import(pathToFileURL(file).href)) as Record<string, unknown>;
 }
