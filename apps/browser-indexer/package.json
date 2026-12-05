@@ -1,0 +1,54 @@
+{
+  "name": "@insight/browser-indexer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Insight indexer packaged for a browser Web Worker: the shims that replace node: builtins, and the bundle built from them",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./protocol": {
+      "types": "./dist/protocol.d.ts",
+      "import": "./dist/protocol.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "bench": "node bench/run.mjs"
+  },
+  "dependencies": {
+    "@insight/export": "workspace:*",
+    "@insight/flow": "workspace:*",
+    "@insight/frontend-bazel": "workspace:*",
+    "@insight/frontend-cmake": "workspace:*",
+    "@insight/frontend-cpp": "workspace:*",
+    "@insight/frontend-jsonschema": "workspace:*",
+    "@insight/frontend-systemverilog": "workspace:*",
+    "@insight/frontend-typescript": "workspace:*",
+    "@insight/indexer": "workspace:*",
+    "@insight/ir": "workspace:*",
+    "@insight/lens-calls": "workspace:*",
+    "@insight/lens-concurrency-map": "workspace:*",
+    "@insight/lens-dependencies": "workspace:*",
+    "@insight/lens-effects": "workspace:*",
+    "@insight/lens-execution": "workspace:*",
+    "@insight/lens-flow-complexity": "workspace:*",
+    "@insight/lens-ir-schema": "workspace:*",
+    "@insight/lens-lock-order": "workspace:*",
+    "@insight/lens-states": "workspace:*",
+    "@insight/model": "workspace:*",
+    "@insight/sdk": "workspace:*",
+    "@insight/server": "workspace:*",
+    "@noble/hashes": "2.4.0",
+    "picomatch": "^4.0.7",
+    "tree-sitter-cpp": "0.23.4",
+    "tree-sitter-systemverilog": "0.4.1",
+    "typescript": "5.9.3",
+    "web-tree-sitter": "0.27.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "puppeteer-core": "25.18.1"
+  }
+}
