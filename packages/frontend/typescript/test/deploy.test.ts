@@ -404,7 +404,7 @@ describe("real files: apps/hosted/src/vercel.ts and apps/storage-worker", () => 
     rmSync(realDir, { recursive: true, force: true });
   });
 
-  it("serves the twelve hosted routes of the PATHS table", () => {
+  it("serves the thirteen hosted routes of the PATHS table", () => {
     const paths = attrsOf(realNodes.filter((n) => n.kind === "effects.net.serve" && n.id.startsWith("apps/hosted/src/vercel.ts@")))
       .filter((a) => a.framework === "dispatch")
       .map((a) => a.path);
@@ -421,6 +421,7 @@ describe("real files: apps/hosted/src/vercel.ts and apps/storage-worker", () => 
       "/api/private/source",
       "/api/private/latest",
       "/api/private/repos",
+      "/api/private/archive",
     ]);
   });
 
