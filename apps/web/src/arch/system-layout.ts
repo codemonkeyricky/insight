@@ -96,7 +96,7 @@ export interface SysBox {
   title: string;
   /** The line under the title: counts for a component, host / command / names for an external. */
   sub: string;
-  /** Route chips of a component, e.g. "POST /api/index", ending in "+N more" when cut. */
+  /** Route chips of a component, e.g. "POST /api/auth/logout", ending in "+N more" when cut. */
   chips: string[];
   category?: SystemExternal["category"];
   component?: SystemComponent;
@@ -209,7 +209,7 @@ export function shortLabel(label: string, max: number): string {
   return out.length + 1 > max ? `…${out.slice(out.length - max + 1)}` : `…/${out}`;
 }
 
-/** A route as it reads on a chip: "POST /api/index". An exported handler has no path in code. */
+/** A route as it reads on a chip: "POST /api/auth/logout". An exported handler has no path in code. */
 export function routeText(r: Pick<SystemRoute, "method" | "path">): string {
   return r.path === "" ? `${r.method} handler` : `${r.method} ${r.path}`;
 }

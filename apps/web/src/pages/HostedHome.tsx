@@ -20,8 +20,8 @@ const INSTALL_TEXT = "Install the Insight app on a repository to index it";
 /** The hosted home's intro: the public-only copy when sign-in is off, the private-aware copy when it is on. */
 export function homeIntroText(signInEnabled: boolean): string {
   return signInEnabled
-    ? "Insight reads a GitHub repository and shows its flow, architecture and findings. Public indexes stay online for anyone to open; private ones only for people who can read the repository on GitHub."
-    : "Insight reads a public repository and shows its flow, architecture and findings. Indexes are read-only and stay online for anyone to open.";
+    ? "Insight reads a GitHub repository in your browser and shows its flow, architecture and findings. Indexes are kept in this browser; a private one is listed only to the account that indexed it."
+    : "Insight reads a public GitHub repository in your browser and shows its flow, architecture and findings. Indexes are kept in this browser only.";
 }
 
 /** A sign-in that failed: the callback's code, with a button that hides the line. */
@@ -193,14 +193,14 @@ export function HostedHome() {
         ))}
       </ul>
 
-      <h2>Recent</h2>
+      <h2>Indexed in this browser</h2>
       {loadError && (
         <p className="error" role="alert">
           {loadError}
         </p>
       )}
       {recent === null && !loadError && <p className="muted">Loading</p>}
-      {recent?.length === 0 && <p className="muted">Nothing has been indexed yet. Index a repository above.</p>}
+      {recent?.length === 0 && <p className="muted">Nothing has been indexed in this browser yet. Index a repository above.</p>}
       <ul className="cards">
         {recent?.map((r) => {
           const [owner = "", repo = ""] = r.repo.split("/");

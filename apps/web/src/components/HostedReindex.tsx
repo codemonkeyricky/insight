@@ -1,23 +1,22 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import {
-  IndexRequestError,
-  parseProjectId,
-  readIndexMeta,
-  readLatest,
-  readStatus,
-  requestIndex,
-  storageRoot,
-  type HostedRef,
-} from "../hostedApi";
-import { hrefHosted, indexErrorText, isRefName, phaseLabel, rateLimitText, REINDEXED_EVENT, relativeTime } from "../hostedRepo";
-import { watchIndex, type PollStatus } from "../indexPoll";
+import { parseProjectId, readIndexMeta, readLatest, signInUrl, startHostedIndex, storageRoot, type HostedRef } from "../hostedApi";
+import type { RunProgress } from "../indexClient";
+import { failureOf, hrefHosted, isRefName, phaseLabel, REINDEXED_EVENT, relativeTime } from "../hostedRepo";
+
+/** A run's status as the strip shows it: its phase, and its count when the run counts its work. */
+export interface RunStatus {
+  state?: "running" | "done" | "failed";
+  phase?: string;
+  done?: number;
+  total?: number;
+}
 
 export type ReindexState =
   | { kind: "idle" }
   | { kind: "posting" }
-  | { kind: "running"; status: PollStatus }
+  | { kind: "running"; status: RunStatus }
   | { kind: "uptodate"; sha: string }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string; signIn?: boolean };
 
 export interface ReindexViewProps {
   sha: string;
@@ -64,7 +63,7 @@ export function ReindexView({ sha, from, indexedAt, now, branch, state, onBranch
         autoComplete="off"
         spellCheck={false}
       />
-      <button type="submit" disabled={busy || invalid} title="Index the newest commit of this branch">
+      <button type="submit" disabled={busy || invalid} title="Index the newest commit of this branch in this browser">
         {busy ? "Indexing" : "Re-index latest"}
       </button>
       {state.kind === "running" ? (
@@ -79,7 +78,15 @@ export function ReindexView({ sha, from, indexedAt, now, branch, state, onBranch
       ) : state.kind === "uptodate" ? (
         <span className="idx-note idx-uptodate" role="status">Already up to date · {state.sha.slice(0, 7)}</span>
       ) : state.kind === "error" ? (
-        <span className="error small idx-error" role="alert">{state.message}</span>
+        <span className="error small idx-error" role="alert">
+          {state.message}
+          {state.signIn && (
+            <>
+              {" "}
+              <a href={signInUrl(typeof window === "undefined" ? "#/" : window.location.hash || "#/")}>Sign in with GitHub</a>
+            </>
+          )}
+        </span>
       ) : (
         <span className="idx-rest" title={indexedLine(sha, from, indexedAt, now)}>{indexedLine(sha, from, indexedAt, now)}</span>
       )}
@@ -95,9 +102,12 @@ function openBranch(ref: HostedRef, branch: string): void {
   else window.location.hash = target;
 }
 
+const PRIVATE_REINDEX_TEXT = "Re-indexing a private repository is not available in this browser yet.";
+
 /**
- * The hosted workspace's index control. It reads which ref the shown commit came from (meta.json, else latest.json), asks the
- * server to index the branch's newest commit (POST /api/index {repo, ref}), follows the run, and then opens #/gh/o/r@<ref>.
+ * The hosted workspace's index control. It reads which ref the shown commit came from (meta.json, else latest.json), indexes the
+ * branch's newest commit in this browser with the run's own progress, and then opens #/gh/o/r@<ref>. When the branch still points
+ * at the shown commit, the index is re-read and the line says the branch is up to date.
  */
 export function HostedReindex({ id }: { id: string }) {
   const ref = parseProjectId(id);
@@ -106,7 +116,17 @@ export function HostedReindex({ id }: { id: string }) {
   const [branch, setBranch] = useState("");
   const [state, setState] = useState<ReindexState>({ kind: "idle" });
   const touched = useRef(false);
-  const stop = useRef<(() => void) | undefined>(undefined);
+  const mounted = useRef(false);
+  const unsubscribe = useRef<(() => void) | undefined>(undefined);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      unsubscribe.current?.();
+      unsubscribe.current = undefined;
+    };
+  }, []);
 
   useEffect(() => {
     if (!ref) return;
@@ -130,7 +150,6 @@ export function HostedReindex({ id }: { id: string }) {
     })();
     return () => {
       live = false;
-      stop.current?.();
     };
   }, [id]);
 
@@ -138,42 +157,35 @@ export function HostedReindex({ id }: { id: string }) {
 
   const submit = async () => {
     const wanted = branch.trim();
+    const repo = `${ref.owner}/${ref.repo}`;
+    if (ref.private) {
+      setState({ kind: "error", message: PRIVATE_REINDEX_TEXT });
+      return;
+    }
     setState({ kind: "posting" });
     try {
-      const reply = await requestIndex(`${ref.owner}/${ref.repo}`, wanted === "" ? undefined : wanted);
-      const target = reply.ref ?? wanted;
-      if (reply.state === "failed") {
-        setState({ kind: "error", message: indexErrorText(reply.error?.code ?? "index_failed", `${ref.owner}/${ref.repo}`, reply.error?.message, wanted || undefined) });
-        return;
-      }
-      if (reply.state === "done") {
-        if (reply.upToDate) setState({ kind: "uptodate", sha: reply.sha });
-        else {
-          setState({ kind: "idle" });
-          openBranch(ref, target);
-        }
-        return;
-      }
-      const run: HostedRef = { owner: ref.owner, repo: ref.repo, sha: reply.sha, private: reply.visibility === "private" };
-      setState({ kind: "running", status: { state: "running" } });
-      stop.current = watchIndex({
-        read: () => readStatus(run),
-        onProgress: (status) => setState({ kind: "running", status }),
-        onDone: () => {
-          setState({ kind: "idle" });
-          openBranch(ref, target);
-        },
-        onFailed: (error) => setState({ kind: "error", message: indexErrorText(error.code, `${ref.owner}/${ref.repo}`, error.message) }),
-        onError: () => setState({ kind: "error", message: indexErrorText("network", `${ref.owner}/${ref.repo}`) }),
+      const run = await startHostedIndex({ owner: ref.owner, repo: ref.repo, ...(wanted === "" ? {} : { ref: wanted }) });
+      if (!mounted.current) return;
+      const show = (progress: RunProgress | undefined) => setState({ kind: "running", status: { state: "running", ...progress } });
+      show(run.progress);
+      unsubscribe.current = run.onProgress((progress) => {
+        if (mounted.current) show(progress);
       });
+      const done = await run.result;
+      unsubscribe.current?.();
+      unsubscribe.current = undefined;
+      if (!mounted.current) return;
+      if (done.sha === ref.sha) setState({ kind: "uptodate", sha: done.sha });
+      else {
+        setState({ kind: "idle" });
+        openBranch(ref, done.ref ?? wanted);
+      }
     } catch (err) {
-      if (err instanceof IndexRequestError) {
-        const message =
-          err.code === "rate_limited"
-            ? rateLimitText(err.message, err.retryAfterSeconds)
-            : indexErrorText(err.code, `${ref.owner}/${ref.repo}`, err.message, wanted || undefined);
-        setState({ kind: "error", message });
-      } else setState({ kind: "error", message: indexErrorText("network", `${ref.owner}/${ref.repo}`) });
+      unsubscribe.current?.();
+      unsubscribe.current = undefined;
+      if (!mounted.current) return;
+      const failure = failureOf(err, repo, wanted || undefined);
+      setState({ kind: "error", message: failure.text, ...(failure.code === "auth_required" ? { signIn: true } : {}) });
     }
   };
 
