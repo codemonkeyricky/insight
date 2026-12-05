@@ -33,6 +33,7 @@ import {
   fileFlow,
   flowSummary,
   focusOf,
+  HOSTED_LIMITS,
   languageOf,
   lensRecord,
   listFiles,
@@ -40,15 +41,14 @@ import {
   overview,
   publicProject,
   resolveSnapshot,
-  runScopedLens,
-  scopeArchOf,
+  scopeArchPayload,
   scopeExecLayoutOf,
   scopeExecOf,
   scopeFlowOf,
-  scopeLensRows,
+  scopeLensListing,
+  scopeLensRun,
   scopeCallerGraphOf,
   scopeRefsOf,
-  scopeView,
   serializedModelOf,
 } from "./reader.js";
 import { readFileText, sourceSlice } from "./source.js";
@@ -58,13 +58,6 @@ export const SERVER_VERSION = "0.1.0";
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The web app build, relative to the compiled server: apps/server/dist -> apps/web/dist. */
 export const DEFAULT_WEB_DIST = resolve(HERE, "..", "..", "web", "dist");
-
-/** The caps a hosted server applies to every run: 10,000 files, 1 MiB per file, 200 MiB in total. */
-export const HOSTED_LIMITS: IndexLimits = {
-  maxFiles: 10_000,
-  maxFileBytes: 1024 * 1024,
-  maxTotalBytes: 200 * 1024 * 1024,
-};
 
 const GITHUB_REPO_URL = /^https:\/\/github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9._-]{1,100})$/;
 
@@ -339,15 +332,7 @@ export async function buildServer(opts: ServerOptions = {}): Promise<InsightServ
     const path = scopePathOf(req.query.path);
     const snapshot = resolveSnapshot(pathsFor(p), req.query.snapshot);
     if (!snapshot) throw new ProjectError(404, "project has no snapshot yet");
-    const view = await scopeView(pathsFor(p), snapshot, path, scopeRead);
-    return {
-      snapshot,
-      scope: view.scope,
-      kind: view.kind,
-      stats: view.stats,
-      facets: view.facets,
-      lenses: scopeLensRows(view, pathsFor(p)),
-    };
+    return scopeLensListing(pathsFor(p), snapshot, path, scopeRead);
   });
 
   app.get<{ Params: ProjectParams & { lensId: string }; Querystring: SnapshotQuery & { path?: string } }>(
@@ -357,13 +342,7 @@ export async function buildServer(opts: ServerOptions = {}): Promise<InsightServ
       const path = scopePathOf(req.query.path);
       const snapshot = resolveSnapshot(pathsFor(p), req.query.snapshot);
       if (!snapshot) throw new ProjectError(404, "project has no snapshot yet");
-      const view = await scopeView(pathsFor(p), snapshot, path, scopeRead);
-      return {
-        snapshot,
-        scope: view.scope,
-        kind: view.kind,
-        lens: await runScopedLens(view, req.params.lensId, projectRoot(p), registry.stateOf(p), scopeRead),
-      };
+      return scopeLensRun(pathsFor(p), snapshot, path, req.params.lensId, projectRoot(p), registry.stateOf(p), scopeRead);
     },
   );
 
@@ -410,8 +389,7 @@ export async function buildServer(opts: ServerOptions = {}): Promise<InsightServ
     const path = scopePathOf(req.query.path);
     const snapshot = resolveSnapshot(pathsFor(p), req.query.snapshot);
     if (!snapshot) throw new ProjectError(404, "project has no snapshot yet");
-    const { scope, kind, arch } = scopeArchOf(pathsFor(p), snapshot, path);
-    return { snapshot, scope, kind, ...arch };
+    return scopeArchPayload(pathsFor(p), snapshot, path);
   });
 
   // The whole-project model of a snapshot, serialized once per request. The browser builds its scope views from it,

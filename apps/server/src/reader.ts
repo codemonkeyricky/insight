@@ -13,6 +13,7 @@ import {
   unavailableReason,
   type AnalysisFile,
   type CoverageRow,
+  type IndexLimits,
   type ProjectPaths,
   type LensRecord,
   type LensStatus,
@@ -48,6 +49,16 @@ import { join } from "node:path";
 import { ProjectError, type ProjectRecord } from "./registry.js";
 import type { JobRunner } from "./jobs.js";
 import { solveExecLayout } from "./exec-layout.js";
+
+/** The caps a hosted server applies to every run: 10,000 files, 1 MiB per file, 200 MiB in total. */
+export const HOSTED_LIMITS: IndexLimits = {
+  maxFiles: 10_000,
+  maxFileBytes: 1024 * 1024,
+  maxTotalBytes: 200 * 1024 * 1024,
+};
+
+/** The run state the project JSON reads from a JobRunner: whether a project is indexing, queued, and its stage. */
+export type ProgressSource = Pick<JobRunner, "isIndexing" | "isQueued" | "progressOf">;
 
 /** One snapshot, indexed for reads. */
 export interface LoadedSnapshot {
@@ -161,7 +172,7 @@ export function allFindings(paths: ProjectPaths, snapshot: string): FindingRow[]
   return rows;
 }
 
-export function overview(record: ProjectRecord, jobs: JobRunner, paths: ProjectPaths, requested?: string) {
+export function overview(record: ProjectRecord, jobs: ProgressSource, paths: ProjectPaths, requested?: string) {
   const state = loadState(paths);
   const snapshot = resolveSnapshot(paths, requested);
   const info = snapshot ? state.snapshots.find((s) => s.id === snapshot) : undefined;
@@ -204,7 +215,7 @@ function lensSummaries(paths: ProjectPaths, snapshot: string | undefined) {
 }
 
 /** The project as the API shows it. Git URLs are shown, local checkouts are not exposed beyond the path. */
-export function publicProject(p: ProjectRecord, jobs: JobRunner) {
+export function publicProject(p: ProjectRecord, jobs: ProgressSource) {
   return {
     id: p.id,
     name: p.name,
@@ -736,4 +747,41 @@ export async function runScopedLens(
   });
 }
 
+/** The response of GET scope/lenses: the scope's view, with each lens's status on it. */
+export async function scopeLensListing(paths: ProjectPaths, snapshot: string, path: string, opts: ScopeReadOptions = {}) {
+  const view = await scopeView(paths, snapshot, path, opts);
+  return {
+    snapshot,
+    scope: view.scope,
+    kind: view.kind,
+    stats: view.stats,
+    facets: view.facets,
+    lenses: scopeLensRows(view, paths),
+  };
+}
+
+/** The response of GET scope/lenses/:lensId: the scope's kind and one lens run on it, stored or new. */
+export async function scopeLensRun(
+  paths: ProjectPaths,
+  snapshot: string,
+  path: string,
+  lensId: string,
+  project: ProjectRoot,
+  stateDir: string,
+  opts: ScopeReadOptions = {},
+) {
+  const view = await scopeView(paths, snapshot, path, opts);
+  return { snapshot, scope: view.scope, kind: view.kind, lens: await runScopedLens(view, lensId, project, stateDir, opts) };
+}
+
+/** The response of GET scope/arch: the package architecture, with the scope's path check. */
+export function scopeArchPayload(paths: ProjectPaths, snapshot: string, path: string) {
+  const { scope, kind, arch } = scopeArchOf(paths, snapshot, path);
+  return { snapshot, scope, kind, ...arch };
+}
+
+// What the export needs from the server's own helpers: the state folder choice and the git reads of a checkout.
+export { chooseStateDir } from "./registry.js";
+export type { LastRun, LensSummary, ProjectRecord } from "./registry.js";
+export { headOf, isDirty } from "./git.js";
 export type { CoverageRow, FileFlow, FileFlowSummary };
