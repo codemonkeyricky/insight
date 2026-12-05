@@ -118,6 +118,9 @@ importers:
       puppeteer-core:
         specifier: 25.18.1
         version: 25.18.1
+      rolldown:
+        specifier: 1.2.16
+        version: 1.2.16
 
   apps/cli:
     dependencies:

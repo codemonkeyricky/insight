@@ -9,6 +9,12 @@
     "./protocol": {
       "types": "./dist/protocol.d.ts",
       "import": "./dist/protocol.js"
+    },
+    "./worker": {
+      "import": "./dist/worker/worker.js"
+    },
+    "./indexer-bundle": {
+      "import": "./dist/node/indexer.iife.js"
     }
   },
   "scripts": {
@@ -49,6 +55,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
-    "puppeteer-core": "25.18.1"
+    "puppeteer-core": "25.18.1",
+    "rolldown": "1.2.16"
   }
 }
