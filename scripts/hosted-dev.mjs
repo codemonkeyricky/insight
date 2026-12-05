@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Local end-to-end server for the hosted build. It serves apps/web/dist-hosted, runs /api/index, /api/status,
 // /api/coupling and /api/health through the same handlers the Vercel Function uses (apps/hosted), and keeps background
-// jobs alive as waitUntil promises.
+// jobs alive as waitUntil promises. /indexer/* serves the browser indexer (apps/browser-indexer/dist/worker, plus boot.js)
+// with the same types and cache headers as the build's static/indexer/ routes (scripts/build-vercel-hosted.mjs).
 // The store is Workers KV when the Cloudflare KV variables are in the environment (CLOUDFLARE_API_TOKEN, R2_ACCOUNT_ID or
 // CF_ACCOUNT_ID, CF_KV_NAMESPACE_ID): then the local run writes to the real namespace. Otherwise it is a local folder
 // (INSIGHT_STORAGE_DIR), served at /storage/* with the headers each object's sidecar (<key>.meta.json) records. R2 variables
@@ -42,7 +43,40 @@ const MIME = {
   ".woff": "font/woff",
   ".woff2": "font/woff2",
   ".txt": "text/plain; charset=utf-8",
+  ".wasm": "application/wasm",
 };
+
+/** The browser indexer served under /indexer/. boot.js is the same text the build writes (scripts/build-vercel-hosted.mjs). */
+const INDEXER_DIR = resolve(here, "../apps/browser-indexer/dist/worker");
+const INDEXER_BOOT = `import { installIndexWorker } from "./worker.js";\ninstallIndexWorker(self);\n`;
+const REVALIDATE = "public, max-age=0, must-revalidate";
+const IMMUTABLE = "public, max-age=31536000, immutable";
+
+/** A file under /indexer/. A missing file is a 404, never the app shell. */
+async function serveIndexer(res, pathname, head) {
+  let parts;
+  try {
+    parts = decodeURIComponent(pathname.slice("/indexer/".length)).split("/");
+  } catch {
+    return sendText(res, 400, "bad path");
+  }
+  if (parts.some((p) => p === "" || p === "." || p === "..")) return sendText(res, 404, "not found");
+  const rel = parts.join("/");
+  let body;
+  if (rel === "boot.js") {
+    body = Buffer.from(INDEXER_BOOT);
+  } else {
+    try {
+      body = await readFile(join(INDEXER_DIR, ...parts));
+    } catch {
+      return sendText(res, 404, "not found: the indexer bundle is missing (run pnpm --filter @insight/browser-indexer build)");
+    }
+  }
+  const type = MIME[extname(rel)] ?? "application/octet-stream";
+  const cache = rel.startsWith("chunks/") && rel.endsWith(".js") ? IMMUTABLE : REVALIDATE;
+  res.writeHead(200, { "content-type": type, "cache-control": cache, "content-length": String(body.length) });
+  res.end(head ? undefined : body);
+}
 
 /** The request as a web Request, for the handlers. The body is read whole (the submissions are small). */
 async function toWebRequest(req, origin) {
@@ -178,6 +212,7 @@ export function startHostedDev({ port, host, env: given = process.env }) {
       }
       if (pathname.startsWith("/api/")) return sendText(res, 404, "not found");
       if (req.method !== "GET" && !head) return sendText(res, 405, "use GET");
+      if (pathname.startsWith("/indexer/")) return await serveIndexer(res, pathname, head);
       if (pathname.startsWith("/storage/")) {
         if (!storageDir) return sendText(res, 404, "not found: the store is KV, not a folder");
         return await serveStorage(req, res, storageDir, decodeURIComponent(pathname.slice("/storage/".length)), head);

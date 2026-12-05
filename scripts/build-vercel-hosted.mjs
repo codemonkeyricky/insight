@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Packages the hosted deployment in the Vercel Build Output API layout:
 //
-//   <outDir>/.vercel/output/config.json                version 3: files first, then the API rewrites, then /index.html
+//   <outDir>/.vercel/output/config.json                version 3: files first, then the API rewrites, then /index.html (/indexer/* never falls back)
 //   <outDir>/.vercel/output/static/                    the hosted web build (VITE_STORAGE_BASE = KV_PUBLIC_BASE/)
+//   <outDir>/.vercel/output/static/indexer/            apps/browser-indexer/dist/worker (worker.js, chunks/, .wasm) plus boot.js,
+//                                                      which the web app starts as new Worker("/indexer/boot.js", { type: "module" })
 //   <outDir>/.vercel/output/functions/api/index.func   one Function: POST /api/index, GET /api/status, GET /api/coupling,
 //                                                      GET /api/health, /api/auth/*, /api/private/* (self-contained Node bundle; the route comes from ?route=)
 //
@@ -40,6 +42,14 @@ const API_ROUTES = [
   { src: "/api/private/repos", route: "private-repos" },
   { src: "/api/private/archive", route: "private-archive" },
 ];
+/** The browser indexer bundle, copied to /indexer/ (boot.js is written beside it: it is not in dist/worker). */
+const INDEXER_SRC = join(repo, "apps", "browser-indexer", "dist", "worker");
+const INDEXER_BOOT = `import { installIndexWorker } from "./worker.js";\ninstallIndexWorker(self);\n`;
+const JS_TYPE = "text/javascript; charset=utf-8";
+/** worker.js, boot.js and the .wasm files keep their names across builds, so they revalidate rather than cache as immutable. */
+const REVALIDATE = "public, max-age=0, must-revalidate";
+/** The chunks are content-hashed by the bundler (name-HASH.js), so their names change whenever their bytes do. */
+const IMMUTABLE = "public, max-age=31536000, immutable";
 
 function fail(message) {
   console.error(`build-vercel-hosted: ${message}`);
@@ -151,6 +161,10 @@ mkdirSync(outputRoot, { recursive: true });
 // 1. The packages the function needs, built (the web build reads their types through tsc too).
 run("pnpm", ["--filter", "@insight/hosted...", "build"]);
 
+// 1b. The browser indexer's Web Worker bundle, built here so /indexer/ never ships a stale or missing dist/worker.
+run("pnpm", ["--filter", "@insight/browser-indexer...", "build"]);
+if (!existsSync(join(INDEXER_SRC, "worker.js"))) fail(`${join(INDEXER_SRC, "worker.js")} is missing after the @insight/browser-indexer build`);
+
 // 2. The hosted web build, pointed at the bucket's public URL.
 const staticDir = join(outputRoot, "static");
 run("pnpm", ["--filter", "@insight/web", "exec", "tsc", "-p", "tsconfig.json", "--noEmit"]);
@@ -158,6 +172,13 @@ run("pnpm", ["--filter", "@insight/web", "exec", "vite", "build", "--outDir", st
   cwd: join(repo, "apps", "web"),
   env: { ...process.env, VITE_HOSTED: "1", VITE_STORAGE_BASE: `${publicBase}/` },
 });
+
+// 2b. The indexer under /indexer/: every file of dist/worker (worker.js, chunks/, any .wasm), then boot.js beside them.
+const indexerDir = join(staticDir, "indexer");
+cpSync(INDEXER_SRC, indexerDir, { recursive: true });
+writeFileSync(join(indexerDir, "boot.js"), INDEXER_BOOT);
+if (!existsSync(join(indexerDir, "worker.js")) || !existsSync(join(indexerDir, "boot.js"))) fail(`the indexer copy under ${indexerDir} is incomplete`);
+console.log(`indexer: ${treeSize(indexerDir).files} files, ${(treeSize(indexerDir).bytes / (1024 * 1024)).toFixed(1)} MB under /indexer/`);
 
 // 3. One pnpm deploy of @insight/hosted (production dependencies, hoisted, no symlinks), then copied into each function.
 const deployDir = mkdtempSync(join(tmpdir(), "insight-hosted-deploy-"));
@@ -234,9 +255,29 @@ for (const fn of FUNCTIONS) {
 // 4. The routing: real files first, then the API rewrites (each sends its route name as ?route=, so the Function does not
 // depend on the path it is reached by), then the app shell for client-side routes.
 const apiRoutes = API_ROUTES.map(({ src, route }) => ({ src: `^${src}$`, dest: `/api/index?route=${route}` }));
+// /indexer/ files are static: the header routes only set the type and cache of the file that the filesystem handle serves
+// (their patterns do not overlap). A missing /indexer/ path answers 404 rather than the app shell.
+const indexerHeaders = [
+  { src: "^/indexer/chunks/.+\\.js$", headers: { "content-type": JS_TYPE, "cache-control": IMMUTABLE }, continue: true },
+  { src: "^/indexer/[^/]+\\.js$", headers: { "content-type": JS_TYPE, "cache-control": REVALIDATE }, continue: true },
+  { src: "^/indexer/.+\\.wasm$", headers: { "content-type": "application/wasm", "cache-control": REVALIDATE }, continue: true },
+];
 writeFileSync(
   join(outputRoot, "config.json"),
-  `${JSON.stringify({ version: 3, routes: [{ handle: "filesystem" }, ...apiRoutes, { src: "/(.*)", dest: "/index.html" }] }, null, 2)}\n`,
+  `${JSON.stringify(
+    {
+      version: 3,
+      routes: [
+        ...indexerHeaders,
+        { handle: "filesystem" },
+        ...apiRoutes,
+        { src: "^/indexer/.*$", status: 404 },
+        { src: "/(.*)", dest: "/index.html" },
+      ],
+    },
+    null,
+    2,
+  )}\n`,
 );
 
 // 5. Report: each function's unzipped size and file count, checked against the 250 MB limit.
