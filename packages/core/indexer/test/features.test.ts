@@ -230,4 +230,37 @@ describe("feature tables", () => {
     expect(readTable(dir, byId(current).get("sync.lock-acquire")!.hash)).toEqual(byId(current).get("sync.lock-acquire")!.rows);
     expect(readFeatureManifest(dir, "snap-new").snapshot).toBe("snap-new");
   });
+
+  it("keeps a manifest whose snapshot is live", () => {
+    writeFeatures(dir, "snap-1", buildTables(fixture(1), registry));
+    writeFeatures(dir, "snap-2", buildTables(fixture(9), registry));
+
+    pruneFeatures(dir, ["snap-2"], { isLive: (s) => s === "snap-1" });
+
+    expect(readFeatureManifest(dir, "snap-1").snapshot).toBe("snap-1");
+    expect(readFeatureManifest(dir, "snap-2").snapshot).toBe("snap-2");
+  });
+
+  it("keeps unreferenced tables inside the grace period", () => {
+    const tables = buildTables(fixture(1), registry);
+    writeFeatures(dir, "snap-1", tables);
+    const tableFiles = tables.map((table) => join(dir, "tables", `${table.hash}.ndjson`));
+
+    pruneFeatures(dir, [], { graceMs: 60000 });
+    expect(() => readFeatureManifest(dir, "snap-1")).toThrow();
+    for (const file of tableFiles) expect(statSync(file).isFile()).toBe(true);
+
+    pruneFeatures(dir, [], { graceMs: 60000, now: Date.now() + 120000 });
+    for (const file of tableFiles) expect(() => statSync(file)).toThrow();
+  });
+
+  it("rewrites the manifest when the tables change", () => {
+    const first = writeFeatures(dir, "snap-1", buildTables(fixture(1), registry));
+    const changed = buildTables(fixture(9), registry);
+    const second = writeFeatures(dir, "snap-1", changed);
+
+    expect(second).not.toEqual(first);
+    expect(readFeatureManifest(dir, "snap-1")).toEqual(second);
+    for (const table of changed) expect(second.tables[table.id]?.hash).toBe(table.hash);
+  });
 });
