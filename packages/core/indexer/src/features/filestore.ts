@@ -1,5 +1,5 @@
 // Node-only: writes and reads feature tables under a directory (<state>/features). Browser and hosted runs build tables in memory and never call this.
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { canonicalJson, writeFileAtomic } from "../util.js";
 import { tableText, type FeatureOn, type FeatureRow, type FeatureTable } from "./tables.js";
@@ -28,9 +28,19 @@ const tablePath = (dir: string, hash: string): string => join(dir, "tables", `${
  * same snapshot id). Returns the manifest on disk.
  */
 export function writeFeatures(dir: string, snapshot: string, tables: readonly FeatureTable[]): FeatureManifest {
+  const now = new Date();
   for (const table of tables) {
     const file = tablePath(dir, table.hash);
-    if (!existsSync(file)) writeFileAtomic(file, tableText(table.rows));
+    if (existsSync(file)) {
+      // A reused table counts as freshly used, so the prune grace period covers it.
+      try {
+        utimesSync(file, now, now);
+        continue;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+      }
+    }
+    writeFileAtomic(file, tableText(table.rows));
   }
   const manifestFile = snapshotPath(dir, snapshot);
   const manifest: FeatureManifest = { schema: 1, snapshot, tables: {} };
@@ -99,7 +109,13 @@ export function pruneFeatures(dir: string, keep: readonly string[], opts: PruneO
       if (!file.endsWith(".ndjson")) continue;
       if (referenced.has(file.slice(0, -".ndjson".length))) continue;
       const path = join(tablesDir, file);
-      if ((opts.graceMs ?? 0) > 0 && statSync(path).mtimeMs > now - (opts.graceMs ?? 0)) continue;
+      const graceMs = opts.graceMs ?? 0;
+      if (graceMs > 0) {
+        // A concurrent run may have deleted the file after readdirSync listed it.
+        const stat = statSync(path, { throwIfNoEntry: false });
+        if (stat === undefined) continue;
+        if (stat.mtimeMs > now - graceMs) continue;
+      }
       rmSync(path, { force: true });
     }
   }

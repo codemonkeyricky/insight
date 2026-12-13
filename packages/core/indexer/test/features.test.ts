@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { IRDocument, IRFinding, IRNode } from "@insight/ir";
@@ -206,15 +206,17 @@ describe("feature tables", () => {
   it("rewrites nothing on a second write", () => {
     const tables = buildTables(fixture(), registry);
     writeFeatures(dir, "snap-1", tables);
-    const files = [
-      join(dir, "snapshots", "snap-1.json"),
-      ...tables.map((table) => join(dir, "tables", `${table.hash}.ndjson`)),
-    ];
+    const manifest = join(dir, "snapshots", "snap-1.json");
+    const tableFiles = tables.map((table) => join(dir, "tables", `${table.hash}.ndjson`));
     const past = new Date("2001-01-01T00:00:00Z");
-    for (const file of files) utimesSync(file, past, past);
+    utimesSync(manifest, past, past);
+
+    const marker = "NO-REWRITE-MARKER";
+    for (const file of tableFiles) writeFileSync(file, marker);
 
     writeFeatures(dir, "snap-1", tables);
-    for (const file of files) expect(statSync(file).mtime.getTime()).toBe(past.getTime());
+    expect(statSync(manifest).mtime.getTime()).toBe(past.getTime());
+    for (const file of tableFiles) expect(readFileSync(file, "utf8")).toBe(marker);
   });
 
   it("prunes tables that no remaining snapshot references", () => {
@@ -252,6 +254,29 @@ describe("feature tables", () => {
 
     pruneFeatures(dir, [], { graceMs: 60000, now: Date.now() + 120000 });
     for (const file of tableFiles) expect(() => statSync(file)).toThrow();
+  });
+
+  it("keeps an old table that a later write reuses, through a following prune", () => {
+    const tables = buildTables(fixture(1), registry);
+    writeFeatures(dir, "snap-1", tables);
+    const tableFiles = tables.map((table) => join(dir, "tables", `${table.hash}.ndjson`));
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    for (const file of tableFiles) utimesSync(file, hourAgo, hourAgo);
+
+    writeFeatures(dir, "snap-2", tables);
+    pruneFeatures(dir, [], { graceMs: 10 * 60 * 1000 });
+
+    expect(() => readFeatureManifest(dir, "snap-2")).toThrow();
+    for (const file of tableFiles) expect(statSync(file).isFile()).toBe(true);
+  });
+
+  it("does not throw when a listed table disappears before it is stat'ed", () => {
+    // A dangling symlink is listed by readdirSync but fails stat with ENOENT, like a file deleted by a concurrent run.
+    const gone = join(dir, "tables", `${"0".repeat(16)}.ndjson`);
+    mkdirSync(join(dir, "tables"), { recursive: true });
+    symlinkSync(join(dir, "missing-target"), gone);
+
+    expect(() => pruneFeatures(dir, [], { graceMs: 10 * 60 * 1000 })).not.toThrow();
   });
 
   it("rewrites the manifest when the tables change", () => {
