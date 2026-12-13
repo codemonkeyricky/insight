@@ -503,5 +503,89 @@
       },
       "resultHash": "e886d8ba9137d94f2949a390ece5ee21c4f6a43511599581e25ec7df45655bbc"
     }
+  },
+  "python-pilot": {
+    "lens-calls": {
+      "status": "ok",
+      "findings": 10,
+      "metrics": {
+        "functions": 10,
+        "entries": 0,
+        "reachable": 0,
+        "unreachable": 10,
+        "unresolvedCalls": 0,
+        "recursiveGroups": 0
+      },
+      "resultHash": "45e0dbcab3561814a395249a3facb62ecfa8d2cbe2a40c2e533229cc202abb29"
+    },
+    "lens-concurrency-map": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-dependencies": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "modules": 4,
+        "externalModules": 0,
+        "importPairs": 3,
+        "callPairs": 2,
+        "cycles": 0,
+        "unresolvedImports": 2,
+        "ruleViolations": 0
+      },
+      "resultHash": "44fa0ba5e40930fc5f900ff610edcc980cc742428f057109d43d2da5ca4bbe4f"
+    },
+    "lens-effects": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-execution": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-flow-complexity": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-ir-schema": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-lock-order": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-states": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-type-hierarchy": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "types": 7,
+        "extends": 6,
+        "implements": 0,
+        "overrides": 4,
+        "external": 1,
+        "maxDepth": 2
+      },
+      "resultHash": "148312ba2d93f942cd8a382910ba79eba00be2c962151557ab2d8bc3e2b61917"
+    }
   }
 }

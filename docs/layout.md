@@ -8,7 +8,7 @@ packages/
     model/   @insight/model     project model, scopes, refs, system + arch model
     flow/    @insight/flow      control-flow charts and execution model
     indexer/ @insight/indexer   plugin loader, Merkle, shards, pipeline, feature tables (Node only)
-  frontend/ bazel cmake cpp systemverilog typescript    (plugins: produce IR)
+  frontend/ bazel cmake cpp python systemverilog typescript    (plugins: produce IR)
   lens/     calls concurrency-map dependencies effects execution flow-complexity lock-order states   (plugins: consume IR)
 apps/ cli export hosted server storage-worker web   (deployables)
 ```
@@ -18,7 +18,7 @@ Frontends produce IR; lenses consume it; the kernel in packages/core is the cont
 ## The rules
 
 1. `packages/core/*` never depends on a frontend, a lens or an app.
-2. `packages/frontend/*` and `packages/lens/*` depend only on `@insight/ir`, `@insight/sdk`, `@insight/model` and `@insight/flow`. They never depend on `@insight/indexer`, an app, or each other.
+2. `packages/frontend/*` and `packages/lens/*` depend only on `@insight/ir`, `@insight/sdk`, `@insight/model`, `@insight/flow` and `@insight/query` (the tree-sitter query engine in `packages/core/query`). They never depend on `@insight/indexer`, an app, or each other.
 3. Apps reach plugins through the loader, not by importing them. `apps/hosted` lists every frontend and lens package as a dependency only so they are built and bundled. That list must equal the set of workspace packages under `packages/frontend/*` and `packages/lens/*`.
 4. `ir` (main entry), `sdk` (main entry), `model` and `flow` have no `node:*` imports. The exceptions are `ir/src/node.ts` and `ir/src/schemas.ts`, and the test-only `sdk/src/testing.ts` and `sdk/src/conformance.ts`.
 5. Nothing under `packages/**` depends on anything under `apps/**`.

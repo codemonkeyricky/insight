@@ -51,7 +51,7 @@ pnpm insight index /path/to/project [--state <dir>] [--full] [--allow-build-tool
 
 ## Supported languages
 
-TypeScript and JavaScript, C and C++, Bazel (`BUILD`, `.bzl`), CMake, and SystemVerilog and Verilog (`.sv`, `.svh`, `.v`, `.vh`).
+TypeScript and JavaScript, C and C++, Bazel (`BUILD`, `.bzl`), CMake, SystemVerilog and Verilog (`.sv`, `.svh`, `.v`, `.vh`), and Python (`.py`).
 
 ## Demo
 

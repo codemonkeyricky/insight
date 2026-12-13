@@ -46,3 +46,12 @@ exercise the structure facets (`structure.extends`, `structure.implements`, `str
 frontends and the feature tables in a mixed repository. Each frontend's capability limits are noted where they
 apply: C++ `extends` is `partial` when a base is a template, dependent or macro, and SystemVerilog looks a base up
 by bare class name. The corpus is used by the parity harness, which compares the legacy and table analysis views.
+
+## `python-pilot/`
+
+Hand-written Python, not taken from any project. It exists to exercise the Python pack
+(`packages/frontend/python`): a `Protocol` (`shapes/base.py`), an abstract base class `Shape` with an abstract
+`area` and its subclass `Circle` (`shapes/circle.py`), a diamond of `Base`, `Left`, `Right` and `Both` that
+`describe` overrides (`shapes/mixins.py`), and an `app/main.py` that imports across both packages. The parity
+harness (`packages/core/indexer/test/lens-parity.test.ts`) and the browser test
+(`apps/browser-indexer/test/languages.test.ts`) index it.

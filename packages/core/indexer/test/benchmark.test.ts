@@ -30,9 +30,12 @@ let records: IRRecord[] = [];
 beforeAll(async () => {
   rmSync(SCRATCH, { recursive: true, force: true });
   mkdirSync(SCRATCH, { recursive: true });
+  // The benchmark golden pins the pre-Python baseline, so the Python files in samples/benchmark are left out of its
+  // copy. python-pilot pins Python, so it is not skipped.
   cpSync(join(repoRoot, "samples", "benchmark"), project, {
     recursive: true,
-    filter: (src) => !/[\\/]\.insight([\\/]|$)/.test(src),
+    filter: (src) =>
+      !/[\\/]\.insight([\\/]|$)/.test(src) && !(/[\\/]samples[\\/]benchmark[\\/]/.test(src) && src.endsWith(".py")),
   });
   const report = await runIndex({
     projectPath: project,

@@ -28,6 +28,7 @@ const CORPUS: [string, string][] = [
   ["tiers-app", join(here, "fixtures", "tiers-app")],
   ["cmake-sample", join(here, "fixtures", "cmake-sample")],
   ["mixed-hierarchy", join(repoRoot, "samples", "mixed-hierarchy")],
+  ["python-pilot", join(repoRoot, "samples", "python-pilot")],
 ];
 
 // Insight itself. Its own dependencies, build output, git data and test scratch stay out of the copy.
@@ -62,7 +63,10 @@ function copyProject(root: string, name: string, source: string, filter: (src: s
   return project;
 }
 
-const CORPUS_SKIP = (src: string): boolean => /[\\/]\.insight([\\/]|$)/.test(src);
+// The benchmark golden pins the pre-Python baseline, so the Python files in samples/benchmark are left out of its
+// copy. python-pilot pins Python, so it is not skipped.
+const CORPUS_SKIP = (src: string): boolean =>
+  /[\\/]\.insight([\\/]|$)/.test(src) || (/[\\/]samples[\\/]benchmark[\\/]/.test(src) && src.endsWith(".py"));
 
 /** Indexes one project in full mode with the given analysis view and state dir, and lists its lenses by id. */
 async function indexWith(project: string, view: AnalysisView | undefined, stateDir?: string): Promise<Indexed> {
