@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportProject, type ExportResult } from "../src/index.js";
@@ -110,6 +110,23 @@ describe("exportProject", () => {
       expect(err).toBeDefined();
       expect(err?.code).toBe("too_large");
       expect(err?.message).toBeTruthy();
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "never reads or writes state committed in the project folder",
+    async () => {
+      const root = join(SCRATCH, "committed");
+      writeFixture(root);
+      mkdirSync(join(root, ".insight", "snapshots"), { recursive: true });
+      writeFileSync(join(root, ".insight", "state.json"), `{"planted":true}\n`);
+      writeFileSync(join(root, ".insight", "snapshots", "planted.json"), "planted");
+      const home = join(SCRATCH, "home-committed");
+      await exportProject({ root, home });
+      expect(readFileSync(join(root, ".insight", "state.json"), "utf8")).toBe(`{"planted":true}\n`);
+      expect(readdirSync(join(root, ".insight", "snapshots"))).toEqual(["planted.json"]);
+      expect(existsSync(join(home, "projects"))).toBe(true);
     },
     TIMEOUT,
   );
