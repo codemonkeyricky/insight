@@ -10,7 +10,7 @@ export type Route =
   | {
       name: "workspace";
       id: string;
-      /** The tab: flow, system, pipeline or packages. Any other id is an old view and redirects (see redirectFor). */
+      /** The tab: flow, symbols, system, pipeline, packages or types. Any other id is an old view and redirects (see redirectFor). */
       tab: string;
       /** What the tabs show: "" for the whole project, otherwise a folder or file path. */
       scope: string;
@@ -134,8 +134,8 @@ export function hrefView(id: string, tab: string, opts: ViewOptions = {}): strin
 }
 
 /**
- * Where a route must be sent instead of shown, or undefined when it is shown as it is. The tab bar has five tabs (Flow,
- * Symbols, System, Pipeline, Packages). Any other tab is an old view: Arch went to Packages, which is its package view, and every
+ * Where a route must be sent instead of shown, or undefined when it is shown as it is. The tab bar has six tabs (Flow,
+ * Symbols, System, Pipeline, Packages, Types). Any other tab is an old view: Arch went to Packages, which is its package view, and every
  * other retired view (Overview, Compare, Triage, Source, Findings and each lens) goes to Flow. The scope, line, function, trace and
  * findings kind ride along, so a link to a file's line still opens that file in the code pane. The base and head of a compare
  * link, and the `full` parameter, are dropped: Flow ignores them.

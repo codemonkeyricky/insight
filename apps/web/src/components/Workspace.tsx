@@ -22,6 +22,7 @@ import { PipelineTab } from "./views/PipelineTab";
 import { FlowView } from "./views/FlowView";
 import { SymbolsView } from "./symbols/SymbolsView";
 import { SystemView } from "./views/SystemView";
+import { TypesView } from "./views/TypesView";
 import { ZoomStore } from "../zoom/scene";
 
 /** The default widths of the file tree and the code pane, in px, until the reader resizes them. */
@@ -295,6 +296,11 @@ export function Workspace({ id, tab, scope, line, fn, trace, base, head, finding
                 <SymbolsView id={id} scope={scope} chain={chain} />
               </div>
             )
+          ) : content === "types" ? (
+            // Keyed by the snapshot and tab, so a re-index remounts the view and its model loads again.
+            <div key={viewKey} className="types-tab">
+              <TypesView id={id} />
+            </div>
           ) : content === "flow" ? (
             <div className="sh-stage sh-stage-flow">
               {error && <p className="error" role="alert">{error}</p>}
