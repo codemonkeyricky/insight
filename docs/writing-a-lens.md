@@ -127,7 +127,9 @@ If two findings share an id, the core appends `#<i>` to the second. The diff giv
   ```
   `from` and `to` are state ids. `kind` `initial` is the filled start dot, `any` is the dashed "any state" pill, `unentered` is a greyed state, and `state` is an ordinary box. `confidence` picks the arc style: solid for `exact`, dashed for `inferred`, dotted for `heuristic`. `sites` are the source places behind the arc. `label` is the text on it, and `notes` are lines shown under the diagram.
 
-Give each view an `id` that is unique within the lens. Lens results are not shown in the web UI any more: the four tabs (Flow, System, Pipeline and Packages) do not draw them, so a lens's `views` and `metrics` reach only the API. See [states-lens.md](states-lens.md) for the lens that uses it. It does not draw tree views yet: a lens can return one, and the API passes it on, but the page shows nothing for it.
+Give each view an `id` that is unique within the lens. Lens results are not shown in the web UI any more: the tabs (Flow, System, Pipeline, Packages and Types) do not draw them, so a lens's `views` and `metrics` reach only the API. See [states-lens.md](states-lens.md) for the lens that uses it. It does not draw tree views yet: a lens can return one, and the API passes it on, but the page shows nothing for it.
+
+The Types tab does not read a lens result either. It runs `buildTypeHierarchy` (from `@insight/lens-type-hierarchy/hierarchy`) in the browser over the project's IR, so it works without the `lens-type-hierarchy` lens having run. That lens returns the same tree and a table through `views`, for the API.
 
 ### Metrics
 

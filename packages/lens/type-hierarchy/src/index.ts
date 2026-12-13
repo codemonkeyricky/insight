@@ -54,11 +54,14 @@ export const lensTypeHierarchy: Lens = {
       linked.add(l.from);
       linked.add(l.to);
     }
-    const namesOf = (from: string, kind: "extends" | "implements"): string =>
-      h.links
-        .filter((l) => l.from === from && l.kind === kind)
-        .map((l) => h.types[l.to]?.name ?? l.to)
-        .join(", ");
+    // Base names by source type, in link order, so each lookup is O(1) instead of a scan of all links.
+    const basesOf = new Map<string, { extends: string[]; implements: string[] }>();
+    for (const l of h.links) {
+      const bases = basesOf.get(l.from) ?? { extends: [], implements: [] };
+      bases[l.kind].push(h.types[l.to]?.name ?? l.to);
+      basesOf.set(l.from, bases);
+    }
+    const namesOf = (from: string, kind: "extends" | "implements"): string => (basesOf.get(from)?.[kind] ?? []).join(", ");
     const linkedTypes = Object.values(h.types)
       .filter((t) => !t.external && linked.has(t.id))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

@@ -28,8 +28,5 @@
   "dependencies": {
     "@insight/ir": "workspace:*",
     "@insight/sdk": "workspace:*"
-  },
-  "devDependencies": {
-    "@insight/indexer": "workspace:*"
   }
 }

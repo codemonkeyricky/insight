@@ -16,14 +16,18 @@ export function TypesView({ id }: { id: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    api.getSymbolModel(id).then(
-      (model) => {
-        if (!cancelled) setLoaded({ key: id, hierarchy: buildTypeHierarchy(model.doc) });
-      },
-      (e: unknown) => {
-        if (!cancelled) setLoaded({ key: id, error: e instanceof Error ? e.message : String(e) });
-      },
-    );
+    // The builder runs in the chain before the handlers, so a throw from it reaches the error handler too.
+    api
+      .getSymbolModel(id)
+      .then((model) => buildTypeHierarchy(model.doc))
+      .then(
+        (hierarchy) => {
+          if (!cancelled) setLoaded({ key: id, hierarchy });
+        },
+        (e: unknown) => {
+          if (!cancelled) setLoaded({ key: id, error: e instanceof Error ? e.message : String(e) });
+        },
+      );
     return () => {
       cancelled = true;
     };
@@ -68,7 +72,7 @@ function TypeNode({ node, hierarchy }: { node: HierarchyTreeNode; hierarchy: Typ
       <span className="types-name">{name}</span>{" "}
       <span className="types-kind badge">{t?.typeKind ?? "unknown"}</span>
       {where !== undefined && <span className="types-where muted small"> {where}</span>}
-      {node.repeat === true && <span className="types-repeat muted small"> (cycle)</span>}
+      {node.repeat === true && <span className="types-repeat muted small"> (shown above)</span>}
       {node.children.length > 0 && (
         <ul className="types-tree">
           {node.children.map((child) => (

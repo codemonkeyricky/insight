@@ -570,10 +570,6 @@ importers:
       '@insight/sdk':
         specifier: workspace:*
         version: link:../../core/sdk
-    devDependencies:
-      '@insight/indexer':
-        specifier: workspace:*
-        version: link:../../core/indexer
 
 packages:
 

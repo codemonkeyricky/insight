@@ -97,4 +97,20 @@ describe("Types tab", () => {
     expect(alert.textContent).toBe("the index is busy");
     await waitFor(() => expect(screen.queryByTestId("types-view")).toBeNull());
   });
+
+  it("a throw while building the hierarchy, after the model loads, shows the error and not Loading", async () => {
+    // The request resolves; the builder then reads the document's nodes, and that read throws.
+    const doc = {
+      get nodes(): never {
+        throw new Error("the document has no nodes");
+      },
+      edges: [],
+    };
+    getSymbolModel.mockResolvedValue({ doc });
+    render(<TypesView id="p" />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("the document has no nodes");
+    expect(screen.queryByText("Loading types")).toBeNull();
+    expect(screen.queryByTestId("types-view")).toBeNull();
+  });
 });

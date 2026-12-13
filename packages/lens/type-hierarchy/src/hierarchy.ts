@@ -64,7 +64,9 @@ const compareIds = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0
  *
  * The tree goes down from the roots: a root has incoming links and no outgoing one, and the children of a
  * type are the types that link to it, sorted by name then id. A type with several parents appears under each.
- * A child already on its path is a leaf with `repeat: true`. Types with no links are left out.
+ * A type's subtree is written once, where the type first appears. A later appearance of a type that has children
+ * (a shared base, or a cycle) is a leaf with `repeat: true`; a childless type is repeated without the mark.
+ * Types with no links are left out.
  * `maxDepth` is the deepest tree node, in edges from its root; repeat markers count.
  */
 export function buildTypeHierarchy(input: { nodes: readonly IRNode[]; edges: readonly IREdge[] }): TypeHierarchy {
@@ -120,18 +122,22 @@ export function buildTypeHierarchy(input: { nodes: readonly IRNode[]; edges: rea
   const sortedUnique = (ids: string[]): string[] => [...new Set(ids)].sort(byNameThenId);
 
   let maxDepth = 0;
-  const expand = (id: string, path: string[], depth: number): HierarchyTreeNode[] =>
+  // A type's subtree is expanded once, at its first appearance in the walk, so the tree has at most one node per link
+  // (plus the roots). A later appearance of a type that has children (a shared base, or a cycle) is a repeat leaf.
+  const expanded = new Set<string>();
+  const expand = (id: string, depth: number): HierarchyTreeNode[] =>
     sortedUnique(parentsWithChildren.get(id) ?? []).map((child) => {
       const childDepth = depth + 1;
       if (childDepth > maxDepth) maxDepth = childDepth;
-      if (path.includes(child)) return { id: child, children: [], repeat: true };
-      return { id: child, children: expand(child, [...path, child], childDepth) };
+      if (expanded.has(child) && parentsWithChildren.has(child)) return { id: child, children: [], repeat: true };
+      expanded.add(child);
+      return { id: child, children: expand(child, childDepth) };
     });
 
-  const roots: HierarchyTreeNode[] = sortedUnique([...hasIncoming].filter((id) => !hasOutgoing.has(id))).map((id) => ({
-    id,
-    children: expand(id, [id], 0),
-  }));
+  const roots: HierarchyTreeNode[] = sortedUnique([...hasIncoming].filter((id) => !hasOutgoing.has(id))).map((id) => {
+    expanded.add(id);
+    return { id, children: expand(id, 0) };
+  });
 
   const all = Object.values(types);
   const metrics: HierarchyMetrics = {

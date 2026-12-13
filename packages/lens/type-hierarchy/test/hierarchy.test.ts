@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { IREdge, IRNode } from "@insight/ir";
 import { createCoreRegistry } from "@insight/ir/node";
 import { IRView } from "@insight/sdk";
-import { buildTypeHierarchy, externalId } from "../src/hierarchy.js";
+import { buildTypeHierarchy, externalId, type HierarchyTreeNode } from "../src/hierarchy.js";
 import { lensTypeHierarchy } from "../src/index.js";
 
 const PROV: IRNode["provenance"] = { frontend: "fixture", confidence: "exact" };
@@ -109,6 +109,27 @@ describe("buildTypeHierarchy", () => {
       },
     ]);
     expect(h.metrics.maxDepth).toBe(3);
+  });
+
+  it("expands a layered diamond once, so the tree has at most one node per link plus the roots", () => {
+    // 20 levels of two types; each type extends both types of the level above. Expanding every path would double at each level.
+    const LEVELS = 20;
+    const id = (level: number, side: "a" | "b") => `L${level}${side}`;
+    const nodes: IRNode[] = [];
+    const edges: IREdge[] = [];
+    for (let level = 0; level < LEVELS; level++) {
+      for (const side of ["a", "b"] as const) {
+        nodes.push(type(id(level, side), id(level, side)));
+        if (level === 0) continue;
+        for (const below of ["a", "b"] as const) edges.push(link(id(level, side), id(level - 1, below)));
+      }
+    }
+    const h = buildTypeHierarchy({ nodes, edges });
+    const countNodes = (list: HierarchyTreeNode[]): number => list.reduce((n, c) => n + 1 + countNodes(c.children), 0);
+    expect(h.links).toHaveLength(2 * 2 * (LEVELS - 1));
+    expect(h.roots.map((r) => r.id)).toEqual([id(0, "a"), id(0, "b")]);
+    expect(countNodes(h.roots)).toBeLessThanOrEqual(h.links.length + h.roots.length);
+    expect(h.metrics.maxDepth).toBe(LEVELS - 1);
   });
 
   it("counts the metrics for the self-index style fixture", () => {
