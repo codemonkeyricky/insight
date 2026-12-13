@@ -56,6 +56,7 @@ function pageItems(id: string): FindItem[] {
     page("System", hrefView(id, "system")),
     page("Pipeline", hrefView(id, "pipeline")),
     page("Packages", hrefView(id, "packages")),
+    page("Types", hrefView(id, "types")),
   ];
 }
 

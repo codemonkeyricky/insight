@@ -46,6 +46,7 @@
     "@insight/lens-ir-schema": "workspace:*",
     "@insight/lens-lock-order": "workspace:*",
     "@insight/lens-states": "workspace:*",
+    "@insight/lens-type-hierarchy": "workspace:*",
     "@vercel/functions": "^3.11.1",
     "aws4fetch": "^1.0.20",
     "tar": "^7.5.22"

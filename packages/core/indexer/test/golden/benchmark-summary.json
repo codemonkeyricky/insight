@@ -105,8 +105,8 @@
       "filesScanned": 225,
       "filesWithRecords": 225,
       "filesWithErrors": 0,
-      "nodes": 1633,
-      "edges": 0
+      "nodes": 1634,
+      "edges": 45
     },
     {
       "facet": "sync",
@@ -165,6 +165,11 @@
       "id": "lens-states",
       "status": "ok",
       "findings": 0
+    },
+    {
+      "id": "lens-type-hierarchy",
+      "status": "ok",
+      "findings": 0
     }
   ],
   "lockOrder": {
@@ -210,11 +215,12 @@
     "state.holder": 21,
     "state.test": 3,
     "state.write": 32,
+    "structure.extends": 45,
     "structure.file": 225,
     "structure.function": 1067,
     "structure.namespace": 191,
     "structure.package": 6,
-    "structure.type": 144,
+    "structure.type": 145,
     "sync.lock-acquire": 4,
     "sync.lock-release": 5,
     "x-cpp.scoped-lock": 1

@@ -84,6 +84,9 @@ importers:
       '@insight/lens-states':
         specifier: workspace:*
         version: link:../../packages/lens/states
+      '@insight/lens-type-hierarchy':
+        specifier: workspace:*
+        version: link:../../packages/lens/type-hierarchy
       '@insight/model':
         specifier: workspace:*
         version: link:../../packages/core/model
@@ -199,6 +202,9 @@ importers:
       '@insight/lens-states':
         specifier: workspace:*
         version: link:../../packages/lens/states
+      '@insight/lens-type-hierarchy':
+        specifier: workspace:*
+        version: link:../../packages/lens/type-hierarchy
       '@vercel/functions':
         specifier: ^3.11.1
         version: 3.11.1(ws@8.23.0)
@@ -270,6 +276,9 @@ importers:
       '@insight/flow':
         specifier: workspace:*
         version: link:../../packages/core/flow
+      '@insight/lens-type-hierarchy':
+        specifier: workspace:*
+        version: link:../../packages/lens/type-hierarchy
       '@insight/model':
         specifier: workspace:*
         version: link:../../packages/core/model
@@ -552,6 +561,15 @@ importers:
       '@insight/indexer':
         specifier: workspace:*
         version: link:../../core/indexer
+
+  packages/lens/type-hierarchy:
+    dependencies:
+      '@insight/ir':
+        specifier: workspace:*
+        version: link:../../core/ir
+      '@insight/sdk':
+        specifier: workspace:*
+        version: link:../../core/sdk
 
 packages:
 

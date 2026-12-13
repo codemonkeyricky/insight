@@ -25,6 +25,7 @@
   "devDependencies": {
     "@insight/browser-indexer": "workspace:*",
     "@insight/flow": "workspace:*",
+    "@insight/lens-type-hierarchy": "workspace:*",
     "@insight/model": "workspace:*",
     "@testing-library/dom": "10.4.0",
     "@testing-library/react": "16.3.0",

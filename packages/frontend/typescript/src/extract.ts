@@ -10,6 +10,7 @@ import { scriptKind } from "./digest.js";
 import { emitState } from "./state.js";
 import { emitData, exportedLocals } from "./data.js";
 import { dispatchFor, MAX_DISPATCH_TARGETS, propName, registryFor } from "./dispatch.js";
+import { heritageOf, isAbstractClass, overridesOf } from "./heritage.js";
 import { workspaceManifestPaths, workspacePackages, workspaceProgramEntries, workspaceSource, type ProgramEntry, type WorkspacePackage } from "./packages.js";
 
 export const FRONTEND_ID = "frontend-typescript";
@@ -1729,10 +1730,33 @@ export function emitFile(project: Project, rel: string): IRBatch {
           facet: "structure",
           kind: "structure.type",
           parent: container,
-          attrs: { name: decl.entity.name, typeKind: decl.entity.typeKind },
+          attrs: { name: decl.entity.name, typeKind: decl.entity.typeKind, ...(isAbstractClass(node) ? { abstract: true } : {}) },
           span,
           provenance: PROV,
         });
+        // A class's or interface's extends and implements entries, and the methods a class overrides from its base classes.
+        for (const h of heritageOf(project, decl)) {
+          pushEdge({
+            from: decl.id,
+            to: h.target?.id ?? { unresolved: { scheme: "ts.type", text: h.text } },
+            facet: "structure",
+            kind: h.kind === "extends" ? "structure.extends" : "structure.implements",
+            attrs: { order: h.order, declared: "explicit" },
+            span: spanOf(rel, sf, h.node),
+            provenance: PROV,
+          });
+        }
+        for (const o of overridesOf(project, decl)) {
+          pushEdge({
+            from: o.method.id,
+            to: o.base.id,
+            facet: "structure",
+            kind: "structure.overrides",
+            attrs: {},
+            span: spanOf(rel, sf, o.method.node),
+            provenance: PROV,
+          });
+        }
       } else {
         push({
           id: decl.id,

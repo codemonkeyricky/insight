@@ -43,6 +43,7 @@
     "@insight/lens-ir-schema": "workspace:*",
     "@insight/lens-lock-order": "workspace:*",
     "@insight/lens-states": "workspace:*",
+    "@insight/lens-type-hierarchy": "workspace:*",
     "@insight/model": "workspace:*",
     "@insight/sdk": "workspace:*",
     "@insight/server": "workspace:*",
