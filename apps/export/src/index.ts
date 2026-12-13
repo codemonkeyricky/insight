@@ -2,9 +2,9 @@
 // and builds the files from the server's reader functions (@insight/server/reader), with the same run settings the hosted
 // server uses. No Fastify and no server are started, so this runs where a server cannot (a browser Web Worker, later).
 // No sources, no per-scope flows, no non-root scopes.
-import { basename, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { IndexLimitError, runIndex, type IndexLimits, type IndexReport } from "@insight/indexer";
-import { chooseStateDir, HOSTED_LIMITS, headOf, isDirty } from "@insight/server/reader";
+import { HOSTED_LIMITS, headOf, isDirty } from "@insight/server/reader";
 import { buildExportFiles, ExportError, type ExportResult } from "./payloads.js";
 
 export { ExportError } from "./payloads.js";
@@ -43,7 +43,8 @@ export async function exportProject(opts: ExportOptions): Promise<ExportResult> 
   // The same short random id the registry gives a project.
   const id = globalThis.crypto.randomUUID().slice(0, 8);
   const addedAt = new Date().toISOString();
-  const stateDir = chooseStateDir(resolve(opts.home), id, { kind: "path", path: root });
+  // Always a fresh folder under home: a state folder committed in the analysed repo is never read or written.
+  const stateDir = join(resolve(opts.home), "projects", id);
   // The run reads the folder's git state the way the server does for a local folder.
   const gitCommit = await headOf(root);
   const dirty = await isDirty(root);
