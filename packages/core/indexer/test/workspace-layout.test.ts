@@ -28,7 +28,7 @@ const ROOT = repoRoot();
 if (ROOT === undefined) throw new Error("workspace-layout.test: no pnpm-workspace.yaml above this file");
 
 /** The kernel packages a frontend or a lens may depend on. */
-const PLUGIN_ALLOWED = new Set(["@insight/ir", "@insight/sdk", "@insight/model", "@insight/flow"]);
+const PLUGIN_ALLOWED = new Set(["@insight/ir", "@insight/sdk", "@insight/model", "@insight/flow", "@insight/query"]);
 
 /**
  * Rule 4 exceptions: files that may import node: builtins although they sit in a browser-safe package.

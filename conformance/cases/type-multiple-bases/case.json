@@ -1,0 +1,1 @@
+{"feature":"structure.extends","expect":[{"kind":"structure.extends","from":"m.C","to":"m.A","attrs":{"order":0}},{"kind":"structure.extends","from":"m.C","to":"m.B","attrs":{"order":1}}]}

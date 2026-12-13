@@ -20,6 +20,7 @@ const WORKER_DIR = join(PKG, "dist/worker");
 const RUNTIME = "web-tree-sitter.wasm";
 const CPP = "tree-sitter-cpp.wasm";
 const SV = "tree-sitter-systemverilog.wasm";
+const PY = "tree-sitter-python.wasm";
 
 interface Case {
   name: string;
@@ -30,7 +31,8 @@ interface Case {
 
 const CASES: Case[] = [
   { name: "cpp: lock-order-fixture", dir: join(REPO, "samples/lock-order-fixture"), grammars: [RUNTIME, CPP] },
-  { name: "cpp: benchmark", dir: join(REPO, "samples/benchmark"), grammars: [RUNTIME, CPP] },
+  { name: "cpp: benchmark", dir: join(REPO, "samples/benchmark"), grammars: [RUNTIME, CPP, PY] },
+  { name: "python: python-pilot", dir: join(REPO, "samples/python-pilot"), grammars: [RUNTIME, PY] },
   { name: "systemverilog: basic", dir: join(REPO, "packages/frontend/systemverilog/test/fixtures/basic"), grammars: [RUNTIME, SV] },
   { name: "bazel: sample-bazel", dir: join(REPO, "packages/frontend/bazel/test/fixtures/sample-bazel"), grammars: [RUNTIME, CPP] },
   { name: "cmake: cmake-sample", dir: join(REPO, "packages/core/indexer/test/fixtures/cmake-sample"), grammars: [RUNTIME, CPP] },
@@ -171,7 +173,7 @@ describe("grammar loading", () => {
   }, 600_000);
 
   it("reads each grammar as a separate file under dist/worker, and never inlines one into worker.js", () => {
-    for (const file of [RUNTIME, CPP, SV]) {
+    for (const file of [RUNTIME, CPP, SV, PY]) {
       expect(existsSync(join(WORKER_DIR, file)), file).toBe(true);
     }
     const worker = readFileSync(join(WORKER_DIR, "worker.js"));

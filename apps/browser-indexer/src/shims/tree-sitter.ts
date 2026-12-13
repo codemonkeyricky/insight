@@ -1,5 +1,5 @@
 /**
- * web-tree-sitter for the browser. The C/C++ and SystemVerilog frontends load it through require and then load their
+ * web-tree-sitter for the browser. The C/C++, SystemVerilog and Python frontends load it through require and then load their
  * grammar by the path require.resolve returns. This registers a copy of the module whose init and Language.load read
  * the runtime and each grammar as bytes from a reader: a fetch relative to the worker module in a browser, or a reader
  * the caller injects (the Node parity run). Nothing is read until a frontend first parses a file of its language, so a
@@ -16,6 +16,7 @@ export const GRAMMAR_FILES = {
   runtime: "web-tree-sitter.wasm",
   cpp: "tree-sitter-cpp.wasm",
   systemverilog: "tree-sitter-systemverilog.wasm",
+  python: "tree-sitter-python.wasm",
 } as const;
 
 let baseUrl: string | undefined;
@@ -40,11 +41,23 @@ async function readWasm(file: string): Promise<ArrayBuffer> {
   return response.arrayBuffer();
 }
 
+/**
+ * The runtime init in flight or done. Every frontend calls Parser.init, so the runtime is read and initialised once; a
+ * rejected init is cleared so that a later call can retry.
+ */
+let runtimeInit: Promise<void> | undefined;
+
 /** Parser.init loads the runtime wasm (once, on first use) and passes its bytes to the emscripten module. */
 class BrowserParser extends TreeSitter.Parser {
-  static async init(options?: Parameters<typeof TreeSitter.Parser.init>[0]): Promise<void> {
-    const wasmBinary = new Uint8Array(await readWasm(GRAMMAR_FILES.runtime));
-    await TreeSitter.Parser.init({ ...options, wasmBinary });
+  static init(options?: Parameters<typeof TreeSitter.Parser.init>[0]): Promise<void> {
+    const pending = (runtimeInit ??= (async () => {
+      const wasmBinary = new Uint8Array(await readWasm(GRAMMAR_FILES.runtime));
+      await TreeSitter.Parser.init({ ...options, wasmBinary });
+    })());
+    pending.catch(() => {
+      if (runtimeInit === pending) runtimeInit = undefined;
+    });
+    return pending;
   }
 }
 
@@ -63,3 +76,4 @@ export const browserTreeSitter = { ...TreeSitter, Parser: BrowserParser, Languag
 registerModule("web-tree-sitter", browserTreeSitter);
 registerModule("tree-sitter-cpp/tree-sitter-cpp.wasm", null, GRAMMAR_FILES.cpp);
 registerModule("tree-sitter-systemverilog/tree-sitter-systemverilog.wasm", null, GRAMMAR_FILES.systemverilog);
+registerModule("tree-sitter-python/tree-sitter-python.wasm", null, GRAMMAR_FILES.python);

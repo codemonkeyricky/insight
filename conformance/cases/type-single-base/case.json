@@ -1,0 +1,1 @@
+{"feature":"structure.extends","expect":[{"kind":"structure.extends","from":"m.Admin","to":"m.User","attrs":{"order":0}}]}

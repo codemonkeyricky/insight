@@ -1,0 +1,1 @@
+{"feature":"structure.implements","expect":[{"kind":"structure.implements","from":"m.Square","to":"m.Shape","attrs":{"order":0}}]}

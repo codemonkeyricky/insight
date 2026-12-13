@@ -11,6 +11,10 @@
     {
       "id": "frontend-cpp",
       "files": 121
+    },
+    {
+      "id": "frontend-python",
+      "files": 9
     }
   ],
   "problems": [],
@@ -18,13 +22,14 @@
     {
       "facet": "calls",
       "providers": [
-        "frontend-cpp"
+        "frontend-cpp",
+        "frontend-python"
       ],
-      "filesScanned": 121,
-      "filesWithRecords": 91,
+      "filesScanned": 130,
+      "filesWithRecords": 100,
       "filesWithErrors": 0,
       "nodes": 0,
-      "edges": 1911
+      "edges": 2785
     },
     {
       "facet": "concurrency",
@@ -75,13 +80,14 @@
       "providers": [
         "frontend-bazel",
         "frontend-cmake",
-        "frontend-cpp"
+        "frontend-cpp",
+        "frontend-python"
       ],
-      "filesScanned": 130,
-      "filesWithRecords": 127,
+      "filesScanned": 139,
+      "filesWithRecords": 135,
       "filesWithErrors": 0,
       "nodes": 76,
-      "edges": 1185
+      "edges": 1242
     },
     {
       "facet": "state",
@@ -100,13 +106,14 @@
         "core",
         "frontend-bazel",
         "frontend-cmake",
-        "frontend-cpp"
+        "frontend-cpp",
+        "frontend-python"
       ],
       "filesScanned": 225,
       "filesWithRecords": 225,
       "filesWithErrors": 0,
-      "nodes": 1634,
-      "edges": 45
+      "nodes": 1796,
+      "edges": 59
     },
     {
       "facet": "sync",
@@ -124,7 +131,7 @@
     {
       "id": "lens-calls",
       "status": "ok",
-      "findings": 370
+      "findings": 515
     },
     {
       "id": "lens-concurrency-map",
@@ -186,7 +193,7 @@
     "asyncWithoutAwait": 0
   },
   "recordsByKind": {
-    "calls.call": 1840,
+    "calls.call": 2714,
     "calls.reference": 71,
     "concurrency.spawn-process": 1,
     "concurrency.spawn-thread": 5,
@@ -210,17 +217,18 @@
     "packaging.build-target": 64,
     "packaging.dep-edge": 97,
     "packaging.external": 12,
+    "packaging.import": 57,
     "packaging.include": 889,
     "packaging.target-contains": 199,
     "state.holder": 21,
     "state.test": 3,
     "state.write": 32,
-    "structure.extends": 45,
+    "structure.extends": 59,
     "structure.file": 225,
-    "structure.function": 1067,
+    "structure.function": 1212,
     "structure.namespace": 191,
     "structure.package": 6,
-    "structure.type": 145,
+    "structure.type": 162,
     "sync.lock-acquire": 4,
     "sync.lock-release": 5,
     "x-cpp.scoped-lock": 1
