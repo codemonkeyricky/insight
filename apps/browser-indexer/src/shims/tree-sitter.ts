@@ -41,11 +41,23 @@ async function readWasm(file: string): Promise<ArrayBuffer> {
   return response.arrayBuffer();
 }
 
+/**
+ * The runtime init in flight or done. Every frontend calls Parser.init, so the runtime is read and initialised once; a
+ * rejected init is cleared so that a later call can retry.
+ */
+let runtimeInit: Promise<void> | undefined;
+
 /** Parser.init loads the runtime wasm (once, on first use) and passes its bytes to the emscripten module. */
 class BrowserParser extends TreeSitter.Parser {
-  static async init(options?: Parameters<typeof TreeSitter.Parser.init>[0]): Promise<void> {
-    const wasmBinary = new Uint8Array(await readWasm(GRAMMAR_FILES.runtime));
-    await TreeSitter.Parser.init({ ...options, wasmBinary });
+  static init(options?: Parameters<typeof TreeSitter.Parser.init>[0]): Promise<void> {
+    const pending = (runtimeInit ??= (async () => {
+      const wasmBinary = new Uint8Array(await readWasm(GRAMMAR_FILES.runtime));
+      await TreeSitter.Parser.init({ ...options, wasmBinary });
+    })());
+    pending.catch(() => {
+      if (runtimeInit === pending) runtimeInit = undefined;
+    });
+    return pending;
   }
 }
 
