@@ -42,3 +42,18 @@ export function coverageFor(
   }
   return rows;
 }
+
+/** A feature a lens needs that a frontend has but does not extract. */
+export interface NotAnalysed {
+  feature: string;
+  frontend: string;
+}
+
+/** The features a lens needs that a frontend has but does not extract (level "none"): never a clean result (design §4.2). */
+export function notAnalysedOf(coverage: readonly LensCoverage[] | undefined): NotAnalysed[] {
+  const seen = new Map<string, NotAnalysed>();
+  for (const c of coverage ?? []) {
+    if (c.level === "none") seen.set(`${c.feature}\0${c.frontend}`, { feature: c.feature, frontend: c.frontend });
+  }
+  return [...seen.values()].sort((a, b) => a.feature.localeCompare(b.feature) || a.frontend.localeCompare(b.frontend));
+}

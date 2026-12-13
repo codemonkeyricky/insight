@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { coverageFor, type CoverageFrontend } from "../src/capabilities.js";
+import { notAnalysedOf } from "../src/capabilities.js";
 
 const ts: CoverageFrontend = {
   id: "frontend-typescript",
@@ -72,5 +73,34 @@ describe("coverageFor", () => {
   it("de-duplicates a feature listed in both needs and uses", () => {
     const rows = coverageFor({ needs: ["structure.extends"], uses: ["structure.extends"] }, [ts]);
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe("notAnalysedOf", () => {
+  it("returns nothing for undefined coverage", () => {
+    expect(notAnalysedOf(undefined)).toEqual([]);
+  });
+
+  it("keeps only the none entries of mixed levels", () => {
+    const rows = [
+      { frontend: "frontend-typescript", feature: "structure.extends", level: "full" as const },
+      { frontend: "frontend-cpp", feature: "structure.overrides", level: "none" as const },
+      { frontend: "frontend-cpp", feature: "structure.extends", level: "partial" as const, note: "x" },
+    ];
+    expect(notAnalysedOf(rows)).toEqual([{ feature: "structure.overrides", frontend: "frontend-cpp" }]);
+  });
+
+  it("sorts entries and removes duplicates", () => {
+    const rows = [
+      { frontend: "frontend-cpp", feature: "structure.overrides", level: "none" as const },
+      { frontend: "frontend-cpp", feature: "calls", level: "none" as const },
+      { frontend: "frontend-cpp", feature: "calls", level: "none" as const },
+      { frontend: "frontend-typescript", feature: "calls", level: "none" as const },
+    ];
+    expect(notAnalysedOf(rows)).toEqual([
+      { feature: "calls", frontend: "frontend-cpp" },
+      { feature: "calls", frontend: "frontend-typescript" },
+      { feature: "structure.overrides", frontend: "frontend-cpp" },
+    ]);
   });
 });

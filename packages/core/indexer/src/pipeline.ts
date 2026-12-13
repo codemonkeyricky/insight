@@ -14,6 +14,7 @@ import { gcShards, readShard, shardKey, shardName, writeShard } from "./shards.j
 import { deleteSnapshot, serializeDocument, snapshotExists, snapshotId, writeSnapshot } from "./snapshots.js";
 import { canonicalJson, readJsonFile, sha256, writeFileAtomic } from "./util.js";
 import { analysisPath, readAnalysis, runAnalysis, writeAnalysis, type AnalysisView, type LensRecord } from "./analyze.js";
+import { notAnalysedOf, type NotAnalysed } from "./capabilities.js";
 import { buildTables } from "./features/tables.js";
 import { pruneFeatures, writeFeatures } from "./features/filestore.js";
 
@@ -98,7 +99,7 @@ export interface IndexReport {
   problems: string[];
   logs: string[];
   /** One entry per lens: its status, and the number of findings it produced. */
-  lenses: { id: string; title: string; status: LensRecord["status"]; reason?: string; reused: boolean; findings: number }[];
+  lenses: { id: string; title: string; status: LensRecord["status"]; reason?: string; reused: boolean; findings: number; notAnalysed?: NotAnalysed[] }[];
 }
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -526,6 +527,7 @@ export async function runIndex(opts: IndexOptions): Promise<IndexReport> {
       ...(r.reason !== undefined ? { reason: r.reason } : {}),
       reused: r.reused,
       findings: r.result?.findings.length ?? 0,
+      ...(notAnalysedOf(r.coverage).length > 0 ? { notAnalysed: notAnalysedOf(r.coverage) } : {}),
     })),
   };
 }
