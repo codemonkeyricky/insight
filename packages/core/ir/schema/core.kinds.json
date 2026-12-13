@@ -51,6 +51,33 @@
     }
   },
   {
+    "kind": "structure.extends",
+    "facet": "structure",
+    "on": "edge",
+    "description": "Type to a type it inherits from: class to base class, interface to base interface. A target outside the project is an unresolved ref.",
+    "attrs": {
+      "$ref": "https://insight.dev/ir/facets/structure.json#/$defs/StructureExtends"
+    }
+  },
+  {
+    "kind": "structure.implements",
+    "facet": "structure",
+    "on": "edge",
+    "description": "Class to an interface, trait or protocol it fulfils.",
+    "attrs": {
+      "$ref": "https://insight.dev/ir/facets/structure.json#/$defs/StructureImplements"
+    }
+  },
+  {
+    "kind": "structure.overrides",
+    "facet": "structure",
+    "on": "edge",
+    "description": "Method to the base-class method it replaces.",
+    "attrs": {
+      "$ref": "https://insight.dev/ir/facets/structure.json#/$defs/StructureOverrides"
+    }
+  },
+  {
     "kind": "flow.block",
     "facet": "flow",
     "on": "node",
