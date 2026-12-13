@@ -119,13 +119,13 @@
       "findings": 0,
       "metrics": {
         "types": 145,
-        "extends": 45,
+        "extends": 47,
         "implements": 0,
         "overrides": 0,
-        "external": 15,
-        "maxDepth": 1
+        "external": 2,
+        "maxDepth": 2
       },
-      "resultHash": "210fbbee340521f2f9922863a05a0a071a7c07085fe65d954286e9889d5245a1"
+      "resultHash": "9a57493b9f9efd1d312ebdea7c4777ac64103566f6bfbbaa0ab28969fd929943"
     }
   },
   "lock-order-fixture": {
@@ -498,10 +498,10 @@
         "extends": 5,
         "implements": 1,
         "overrides": 1,
-        "external": 2,
+        "external": 0,
         "maxDepth": 2
       },
-      "resultHash": "544208b2ebb73e430d203292efa1ba7a207d48a0668864dc148268ed93b1535e"
+      "resultHash": "e886d8ba9137d94f2949a390ece5ee21c4f6a43511599581e25ec7df45655bbc"
     }
   }
 }

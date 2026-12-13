@@ -189,7 +189,7 @@ describe("hosted: deleting a project needs the admin token", () => {
 });
 
 describe("hosted: indexing", () => {
-  it("never imports a project's own plugins, and writes no index.sqlite", async () => {
+  it("never imports a project's own plugins, and writes no features dir or index.sqlite", async () => {
     const res = await indexed.app.inject({ method: "POST", url: "/api/projects", payload: { path: dirs.hostedProject, name: "Hosted" } });
     expect(res.statusCode).toBe(201);
     const id = res.json().project.id as string;
@@ -202,6 +202,7 @@ describe("hosted: indexing", () => {
 
     const stateDir = indexed.registry.get(id)!.stateDir;
     expect(existsSync(join(stateDir, "index.sqlite"))).toBe(false);
+    expect(existsSync(join(stateDir, "features"))).toBe(false);
     expect(existsSync(join(stateDir, "state.json"))).toBe(true);
   });
 
@@ -250,13 +251,15 @@ describe("local server behaviour is unchanged", () => {
     expect(file.statusCode).toBe(201);
   });
 
-  it("still imports a project's own plugins and writes index.sqlite", async () => {
+  it("still imports a project's own plugins and writes feature tables, not index.sqlite", async () => {
     const res = await local.app.inject({ method: "POST", url: "/api/projects", payload: { path: dirs.localProject, name: "Local" } });
     expect(res.statusCode).toBe(201);
     const id = res.json().project.id as string;
     await local.jobs.whenIdle(id);
     expect(existsSync(markers.local)).toBe(true);
-    expect(existsSync(join(local.registry.get(id)!.stateDir, "index.sqlite"))).toBe(true);
+    const localState = local.registry.get(id)!.stateDir;
+    expect(existsSync(join(localState, "features", "snapshots"))).toBe(true);
+    expect(existsSync(join(localState, "index.sqlite"))).toBe(false);
   });
 
   it("does not require a token to delete, and does not offer 405 on writes", async () => {
