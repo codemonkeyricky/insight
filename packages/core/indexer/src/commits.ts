@@ -39,6 +39,11 @@ export function commitRoot(projectPath: string, commit: string, stateDir?: strin
   return join(projectPaths(projectPath, stateDir).state, "commits", commit, "tree");
 }
 
+/** Per-commit generated state, beside the unpacked tree. Never the tree's own .insight, which the commit may contain. */
+export function commitStateDir(projectPath: string, commit: string, stateDir?: string): string {
+  return join(projectPaths(projectPath, stateDir).state, "commits", commit, "state");
+}
+
 /**
  * Unpacks a commit's committed files into an empty folder, with git archive. Uncommitted edits are not
  * in it, which is the point: the snapshot is exactly the commit.
@@ -60,6 +65,8 @@ export function archiveCommit(projectPath: string, commit: string, dest: string)
 export interface IndexedCommit {
   commit: string;
   root: string;
+  /** The commit's generated state folder (commitStateDir). */
+  state: string;
   snapshot: string;
   /** False when an earlier run already indexed this commit, so nothing was extracted now. */
   reused: boolean;
@@ -72,21 +79,22 @@ export type CommitIndexOptions = Pick<IndexOptions, "builtinRoot" | "userPluginD
  * that was indexed before is reused as it is, since a commit's content never changes.
  */
 export async function indexCommit(projectPath: string, commit: string, opts: CommitIndexOptions = {}): Promise<IndexedCommit> {
-  // The commit tree lives under the project's state dir. Its own index keeps the default state, inside that tree.
+  // The commit tree is unpacked beside its generated state. The state never goes inside the tree, because the commit may contain its own .insight.
   const { stateDir, ...runOpts } = opts;
   const root = commitRoot(projectPath, commit, stateDir);
-  const paths = projectPaths(root);
-  const state = loadState(paths);
+  const state = commitStateDir(projectPath, commit, stateDir);
+  const paths = projectPaths(root, state);
+  const prior = loadState(paths);
   // A commit's content never changes, so any earlier snapshot of it is still the right answer, as long as its files are there.
-  const earlier = state.snapshots.find(
+  const earlier = prior.snapshots.find(
     (s) => s.commit === commit && snapshotExists(paths, s.id) && existsSync(analysisPath(paths, s.id)),
   );
   if (earlier) {
-    return { commit, root, snapshot: earlier.id, reused: true };
+    return { commit, root, state, snapshot: earlier.id, reused: true };
   }
   archiveCommit(projectPath, commit, root);
-  const report = await runIndex({ ...runOpts, projectPath: root, commit, full: true });
-  return { commit, root, snapshot: report.snapshot, reused: false };
+  const report = await runIndex({ ...runOpts, projectPath: root, stateDir: state, commit, full: true });
+  return { commit, root, state, snapshot: report.snapshot, reused: false };
 }
 
 export interface CommitComparison {
@@ -96,7 +104,7 @@ export interface CommitComparison {
 }
 
 function inputsOf(indexed: IndexedCommit): { records: ReturnType<typeof readSnapshot>; analysis: AnalysisFile | undefined } {
-  const paths = projectPaths(indexed.root);
+  const paths = projectPaths(indexed.root, indexed.state);
   return { records: readSnapshot(paths, indexed.snapshot), analysis: readAnalysis(paths, indexed.snapshot) };
 }
 
