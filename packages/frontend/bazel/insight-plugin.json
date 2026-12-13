@@ -17,6 +17,11 @@
   ],
   "inputListing": ["**/*"],
   "provides": ["packaging", "structure"],
+  "capabilities": {
+    "structure.extends": { "level": "n/a" },
+    "structure.implements": { "level": "n/a" },
+    "structure.overrides": { "level": "n/a" }
+  },
   "roles": {
     "frontend": "dist/index.js",
     "resolver": {

@@ -7,6 +7,11 @@
   "files": ["**/*.v", "**/*.sv", "**/*.svh", "**/*.vh"],
   "inputs": ["**/*.v", "**/*.sv", "**/*.svh", "**/*.vh"],
   "provides": ["calls", "effects", "flow", "packaging", "structure"],
+  "capabilities": {
+    "structure.extends": { "level": "partial", "note": "a base is looked up by bare class name; the first class with that name wins" },
+    "structure.implements": { "level": "none" },
+    "structure.overrides": { "level": "none" }
+  },
   "kinds": "data/kinds.json",
   "roles": {
     "frontend": "dist/index.js",
