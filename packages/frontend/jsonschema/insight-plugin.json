@@ -7,6 +7,11 @@
   "files": ["**/*.json"],
   "inputListing": ["**/*.json", "packages/**/*.{ts,tsx,js,mjs,cjs}", "apps/**/*.{ts,tsx,js,mjs,cjs}"],
   "provides": ["structure", "x-schema"],
+  "capabilities": {
+    "structure.extends": { "level": "n/a" },
+    "structure.implements": { "level": "n/a" },
+    "structure.overrides": { "level": "n/a" }
+  },
   "kinds": "data/kinds.json",
   "roles": {
     "frontend": "dist/index.js"

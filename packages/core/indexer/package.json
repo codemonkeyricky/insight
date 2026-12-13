@@ -1,7 +1,7 @@
 {
   "name": "@insight/indexer",
   "version": "0.1.0",
-  "description": "Insight core: plugin loader, Merkle change detection, shards, snapshots, linker, pipeline and SQLite index",
+  "description": "Insight core: plugin loader, Merkle change detection, shards, snapshots, linker and pipeline",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
@@ -26,12 +26,10 @@
     "@insight/model": "workspace:*",
     "@insight/sdk": "workspace:*",
     "ajv": "^8.20.0",
-    "better-sqlite3": "^13.0.3",
     "ignore": "^7.0.14",
     "picomatch": "^4.0.7"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
     "@types/picomatch": "^4.0.3"
   }
 }

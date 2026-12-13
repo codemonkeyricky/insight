@@ -14,3 +14,4 @@ export { KindRegistry, KindRegistryError, createIRAjv, type IRSchemaSet, type Re
 export { validateIR, parseNdjson, type Diagnostic, type IRDocument, type ValidationReport, type ValidateOptions } from "./validate.js";
 export { CORE_SCHEMA_ID, KIND_DEFINITION_SCHEMA_ID } from "./ids.js";
 export { displayLocal, displayLocals } from "./local-names.js";
+export { CORE_FEATURES, type CoreFeatureId } from "./features.js";

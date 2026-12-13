@@ -39,6 +39,11 @@
     "structure",
     "sync"
   ],
+  "capabilities": {
+    "structure.extends": { "level": "full" },
+    "structure.implements": { "level": "full" },
+    "structure.overrides": { "level": "partial", "note": "abstract method overrides are not emitted" }
+  },
   "roles": {
     "frontend": "dist/index.js"
   }
