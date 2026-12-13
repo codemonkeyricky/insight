@@ -505,6 +505,16 @@ function emitTree(project: Project, unit: Unit, root: SyntaxNode): IRBatch {
           span: spanOf(rel, n),
           provenance: prov,
         });
+        // `class C extends B`: resolved to B when B is a class of the project, else an unresolved sv.type reference.
+        const base = project.bases.get(name);
+        if (base) {
+          const baseDecl = project.decls.get(base.name);
+          const to: NodeId | UnresolvedRef =
+            baseDecl?.hdl === "class"
+              ? baseDecl.id
+              : { unresolved: { scheme: "sv.type", text: base.scope !== undefined ? `${base.scope}::${base.name}` : base.name } };
+          edge({ from: id, to, facet: "structure", kind: "structure.extends", attrs: { order: 0, declared: "explicit" }, span: spanOf(rel, n), provenance: prov });
+        }
         visitChildren(n, { container: id, scope: name, gen: [], chain: [{ key: name, kind: "class" }, ...f.chain] });
         break;
       }
