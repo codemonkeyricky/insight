@@ -8,9 +8,13 @@ import * as fx from "@insight/sdk/testing";
 import { type Lens, type LensResult, type ProjectRoot } from "@insight/sdk";
 import {
   ANALYSIS_SCHEMA,
+  canonicalJson,
+  type FeatureTable,
   latestScopedRun,
+  lensInputsHash,
   projectPaths,
   runLensOnScope,
+  sha256,
   writeAnalysis,
   type LoadedLens,
 } from "../src/index.js";
@@ -171,5 +175,26 @@ describe("runLensOnScope", () => {
     });
     const record = await runLensOnScope({ doc, registry, root, snapshot: "snap-stored", scope: "", lens: count, configs: {} });
     expect(record).toMatchObject({ inputsHash: "stored-hash", result: { metrics: { stored: 1 } } });
+  });
+});
+
+describe("lensInputsHash", () => {
+  const lens = { id: "t", title: "T", requires: [], run: async () => ({ findings: [], views: [], metrics: {} }) } as unknown as Lens;
+  const table = { id: "t", hash: "h1" } as FeatureTable;
+
+  it("without a scope hashes the lens, version, settings and declared table hashes only", () => {
+    expect(lensInputsHash(lens, "1.0.0", undefined, [table])).toBe(
+      sha256(canonicalJson({ id: "t", version: "1.0.0", config: null, tables: [["t", "h1"]] })),
+    );
+  });
+
+  it("changes when a declared table hash changes", () => {
+    expect(lensInputsHash(lens, "1.0.0", undefined, [{ id: "t", hash: "h2" } as FeatureTable])).not.toBe(
+      lensInputsHash(lens, "1.0.0", undefined, [table]),
+    );
+  });
+
+  it("changes when the scope is set", () => {
+    expect(lensInputsHash(lens, "1.0.0", undefined, [table], "src")).not.toBe(lensInputsHash(lens, "1.0.0", undefined, [table]));
   });
 });

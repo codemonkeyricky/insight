@@ -135,14 +135,7 @@ export async function runAnalysis(input: AnalyzeInput): Promise<AnalysisFile> {
       inputsHash = sha256(canonicalJson({ id: lens.id, version: manifest.version, config: config ?? null, ...inputs }));
     } else {
       declared = declaredTables(lens, tables);
-      inputsHash = sha256(
-        canonicalJson({
-          id: lens.id,
-          version: manifest.version,
-          config: config ?? null,
-          tables: declared.map((t) => [t.id, t.hash]),
-        }),
-      );
+      inputsHash = lensInputsHash(lens, manifest.version, config, declared);
     }
     const previousRecord = input.previous?.lenses.find((r) => r.id === lens.id);
     const missing = lens.requires.filter((f) => !present.has(f));
@@ -208,6 +201,11 @@ export function declaredTables(lens: Lens, tables: readonly FeatureTable[]): Fea
   }
   const facets = new Set([...lens.requires, ...(lens.optional ?? [])]);
   return selectable.filter((t) => facets.has(t.facet));
+}
+
+/** A lens run's cache key over tables. `scope` is set only for scoped runs, so project-level keys are unchanged. */
+export function lensInputsHash(lens: Lens, version: string, config: unknown, declared: readonly FeatureTable[], scope?: string): string {
+  return sha256(canonicalJson({ id: lens.id, version, config: config ?? null, tables: declared.map((t) => [t.id, t.hash]), ...(scope !== undefined ? { scope } : {}) }));
 }
 
 /**
