@@ -117,7 +117,7 @@ export async function* extractFiles(ctx: ExtractContext, limitBytes: number = MA
 
 export const frontend: Frontend = {
   id: FRONTEND_ID,
-  version: "0.1.0",
+  version: "0.1.1",
   provides: ["structure", "packaging", "flow", "calls", "effects"],
 
   async detect(root: ProjectRoot) {
