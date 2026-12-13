@@ -15,7 +15,7 @@ import { deleteSnapshot, serializeDocument, snapshotExists, snapshotId, writeSna
 import { canonicalJson, readJsonFile, sha256, writeFileAtomic } from "./util.js";
 import { analysisPath, readAnalysis, runAnalysis, writeAnalysis, type AnalysisView, type LensRecord } from "./analyze.js";
 import { buildTables } from "./features/tables.js";
-import { pruneFeatures, writeFeatures } from "./features/filestore.js";
+import { PRUNE_GRACE_MS, pruneFeatures, writeFeatures } from "./features/filestore.js";
 
 /** The stages of a run, in the order they happen. */
 export type IndexPhase = "scan" | "extract" | "link" | "analyze" | "save";
@@ -462,10 +462,10 @@ export async function runIndex(opts: IndexOptions): Promise<IndexReport> {
   writeAnalysis(paths, analysis);
   if (opts.writeFeatureTables !== false) {
     writeFeatures(paths.features, id, tables);
-    pruneFeatures(
-      paths.features,
-      state.snapshots.map((s) => s.id),
-    );
+    pruneFeatures(paths.features, state.snapshots.map((s) => s.id), {
+      isLive: (s) => snapshotExists(paths, s),
+      graceMs: PRUNE_GRACE_MS,
+    });
   }
   for (const r of analysis.lenses) {
     if (r.status !== "ok") say(`lens ${r.id}: ${r.reason ?? r.status}`);

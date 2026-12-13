@@ -167,6 +167,13 @@ export function realpathSync(p: PathLike): string {
   return path;
 }
 
+/** Sets a path's mtime, as node:fs does: a number is seconds since the epoch, a Date or numeric string is also accepted. Access times are not tracked, so atime is ignored. */
+export function utimesSync(p: PathLike, _atime: number | string | Date, mtime: number | string | Date): void {
+  const path = absPath(p);
+  const node = nodeAt(path, "utime");
+  node.mtimeMs = mtime instanceof Date ? mtime.getTime() : Number(mtime) * 1000;
+}
+
 export function readdirSync(p: PathLike, options?: { withFileTypes?: false }): string[];
 export function readdirSync(p: PathLike, options: { withFileTypes: true }): Dirent[];
 export function readdirSync(p: PathLike, options?: { withFileTypes?: boolean }): string[] | Dirent[] {

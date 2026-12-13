@@ -1,10 +1,21 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { IRDocument, KindRegistry } from "@insight/ir";
-import type { LensResult, ProjectRoot } from "@insight/sdk";
-import { inputsFor, normalize, orderLenses, readAnalysis, restrictedViewOf, type LensRecord } from "./analyze.js";
+import type { IREdge, IRDocument, IRNode, KindRegistry } from "@insight/ir";
+import { IRView, type LensResult, type ProjectRoot } from "@insight/sdk";
+import {
+  declaredTables,
+  inputsFor,
+  lensInputsHash,
+  normalize,
+  orderLenses,
+  readAnalysis,
+  restrictedView,
+  type AnalysisView,
+  type LensRecord,
+} from "./analyze.js";
 import type { LoadedLens } from "./loader.js";
 import { projectPaths, type ProjectPaths } from "./paths.js";
+import { buildTables, type FeatureTable } from "./features/tables.js";
 import { normalizeScope, ROOT_SCOPE, scopeDoc, scopeFacets } from "./scope.js";
 import { canonicalJson, readJsonFile, sha256, writeFileAtomic } from "./util.js";
 
@@ -30,6 +41,8 @@ export interface ScopedLensOptions {
   previous?: LensResult;
   /** Where the project's generated state lives. Defaults to `<root.path>/.insight`. */
   stateDir?: string;
+  /** "legacy" runs the old whole-scope IRView; for the parity test only. */
+  view?: AnalysisView;
 }
 
 /** What a stored scope record holds on disk. */
@@ -49,8 +62,8 @@ interface StoredScopedRecord {
  * - The project scope "" returns the record stored for the snapshot, when there is one.
  * - A lens whose required facets are missing in the scope is "unavailable", and the reason names the scope.
  * - A lens that throws is "error" with its message. Nothing is stored for it.
- * - The inputs hash covers the scope, the lens version, its settings, and the facets it reads
- *   inside the scope, so a result is never reused for a different scope or different facts.
+ * - The inputs hash covers the scope, the lens version, its settings and the tables it declares, so a result
+ *   is never reused for a different scope or different facts.
  */
 export async function runLensOnScope(opts: ScopedLensOptions): Promise<LensRecord> {
   const scope = normalizeScope(opts.scope);
@@ -60,14 +73,20 @@ export async function runLensOnScope(opts: ScopedLensOptions): Promise<LensRecor
     const stored = readAnalysis(paths, opts.snapshot)?.lenses.find((r) => r.id === target.lens.id);
     if (stored) return stored;
   }
+  const scoped = scopeDoc(opts.doc, scope).doc;
+  const legacy = opts.view === "legacy";
   const run: ScopedRun = {
     scope,
-    scoped: scopeDoc(opts.doc, scope).doc,
+    scoped,
     registry: opts.registry,
     root: opts.root,
     snapshot: opts.snapshot,
     paths,
     configs: opts.configs,
+    legacy,
+    // Built once per call, shared by the target and its dependencies.
+    tables: legacy ? [] : buildTables(scoped, opts.registry),
+    rowsByTables: new Map(),
   };
   const known = new Map<string, LensResult>();
   const lookup = (id: string): LensResult | undefined => known.get(id) ?? opts.resultOf?.(id);
@@ -113,6 +132,12 @@ interface ScopedRun {
   snapshot: string;
   paths: ProjectPaths;
   configs: Record<string, unknown>;
+  /** True for the parity run: the whole scope as one IRView, with no tables. */
+  legacy: boolean;
+  /** The feature tables of the scope. Empty for a legacy run. */
+  tables: FeatureTable[];
+  /** Row arrays shared between lenses with the same declared tables. */
+  rowsByTables: Map<string, { nodes: IRNode[]; edges: IREdge[] }>;
 }
 
 async function runScoped(
@@ -123,10 +148,17 @@ async function runScoped(
 ): Promise<LensRecord> {
   const { lens, manifest } = item;
   const config = run.configs[lens.id];
-  const inputs = inputsFor(lens, run.scoped);
-  const inputsHash = sha256(
-    canonicalJson({ id: lens.id, version: manifest.version, scope: run.scope, config: config ?? null, ...inputs }),
-  );
+  let inputsHash: string;
+  let declared: FeatureTable[] = [];
+  if (run.legacy) {
+    const inputs = inputsFor(lens, run.scoped);
+    inputsHash = sha256(
+      canonicalJson({ id: lens.id, version: manifest.version, scope: run.scope, config: config ?? null, ...inputs }),
+    );
+  } else {
+    declared = declaredTables(lens, run.tables);
+    inputsHash = lensInputsHash(lens, manifest.version, config, declared, run.scope);
+  }
   const present = new Set(scopeFacets(run.scoped));
   const missing = lens.requires.filter((f) => !present.has(f));
   if (missing.length > 0) {
@@ -147,7 +179,9 @@ async function runScoped(
   }
 
   try {
-    const view = restrictedViewOf(lens, run.scoped, run.registry);
+    const view = run.legacy
+      ? new IRView({ nodes: run.scoped.nodes, edges: run.scoped.edges, findings: run.scoped.findings, registry: run.registry })
+      : restrictedView(lens, declared, run.scoped, run.registry, run.rowsByTables);
     const raw = await lens.run(view, { root: run.root, scope: run.scope, config, previous, resultOf });
     const result = normalize(lens.id, raw);
     const record: LensRecord = { id: lens.id, title: lens.title, status: "ok", reused: false, inputsHash, result };
