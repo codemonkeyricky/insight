@@ -9,7 +9,6 @@ import { diffTrees, scanProject, type StatCache, type TreeDiff, type TreeNode } 
 import { formatBytes, type IndexLimits } from "./limits.js";
 import { projectPaths, type ProjectPaths } from "./paths.js";
 import { computeCoverage, type CoverageRow, type CoverageShard } from "./coverage.js";
-import { writeIndex, readIndexedSnapshot } from "./indexdb.js";
 import { KEEP_SNAPSHOTS, loadState, saveState, type FrontendState, type IndexState, type ShardEntry } from "./state.js";
 import { gcShards, readShard, shardKey, shardName, writeShard } from "./shards.js";
 import { deleteSnapshot, serializeDocument, snapshotExists, snapshotId, writeSnapshot } from "./snapshots.js";
@@ -52,8 +51,8 @@ export interface IndexOptions extends LoadOptions {
    * sets it to a folder under its home, so the user's folder stays clean.
    */
   stateDir?: string;
-  /** Write the SQLite index to `index.sqlite`. Defaults to true. Off when the index is only read through the server. */
-  writeIndexDb?: boolean;
+  /** Write the feature tables under <state>/features. Defaults to true; off for hosted and browser runs. */
+  writeFeatureTables?: boolean;
   /** Narrow ambiguous call candidates by the build graph. Defaults to true. */
   narrowByBuildGraph?: boolean;
   /** Caps on what the run reads. Unset means no caps. Files over `maxFileBytes` are skipped with a warning. */
@@ -453,8 +452,9 @@ export async function runIndex(opts: IndexOptions): Promise<IndexReport> {
   state.latest = id;
 
   phase({ phase: "save", label: "Saving" });
-  if (opts.writeIndexDb !== false && (await readIndexedSnapshot(paths.indexDb)) !== id) {
-    await writeIndex(paths.indexDb, linked.doc, id);
+  // index.sqlite is a derived file from older versions. Remove it so no misleading artefact is left behind.
+  for (const suffix of ["", "-journal", "-wal", "-shm"]) {
+    rmSync(join(paths.state, `index.sqlite${suffix}`), { force: true });
   }
 
   state.frontends = nextFrontends;

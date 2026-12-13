@@ -9,7 +9,6 @@ export * from "./shards.js";
 export * from "./snapshots.js";
 export * from "./linker.js";
 export * from "./coverage.js";
-export * from "./indexdb.js";
 export * from "./pipeline.js";
 export * from "./analyze.js";
 export * from "./scope.js";
