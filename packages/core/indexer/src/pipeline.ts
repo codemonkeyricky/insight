@@ -13,7 +13,9 @@ import { KEEP_SNAPSHOTS, loadState, saveState, type FrontendState, type IndexSta
 import { gcShards, readShard, shardKey, shardName, writeShard } from "./shards.js";
 import { deleteSnapshot, serializeDocument, snapshotExists, snapshotId, writeSnapshot } from "./snapshots.js";
 import { canonicalJson, readJsonFile, sha256, writeFileAtomic } from "./util.js";
-import { analysisPath, readAnalysis, runAnalysis, writeAnalysis, type LensRecord } from "./analyze.js";
+import { analysisPath, readAnalysis, runAnalysis, writeAnalysis, type AnalysisView, type LensRecord } from "./analyze.js";
+import { buildTables } from "./features/tables.js";
+import { pruneFeatures, writeFeatures } from "./features/filestore.js";
 
 /** The stages of a run, in the order they happen. */
 export type IndexPhase = "scan" | "extract" | "link" | "analyze" | "save";
@@ -53,6 +55,8 @@ export interface IndexOptions extends LoadOptions {
   stateDir?: string;
   /** Write the feature tables under <state>/features. Defaults to true; off for hosted and browser runs. */
   writeFeatureTables?: boolean;
+  /** What lenses read: "tables" (the default) gives each lens its declared features, "legacy" the whole document. */
+  analysisView?: AnalysisView;
   /** Narrow ambiguous call candidates by the build graph. Defaults to true. */
   narrowByBuildGraph?: boolean;
   /** Caps on what the run reads. Unset means no caps. Files over `maxFileBytes` are skipped with a warning. */
@@ -435,6 +439,7 @@ export async function runIndex(opts: IndexOptions): Promise<IndexReport> {
   }
   const lensLabel = "Running lenses";
   phase({ phase: "analyze", label: lensLabel, done: 0, total: plugins.lenses.length });
+  const tables = buildTables(linked.doc, plugins.registry);
   const analysis = await runAnalysis({
     doc: linked.doc,
     registry: plugins.registry,
@@ -444,8 +449,23 @@ export async function runIndex(opts: IndexOptions): Promise<IndexReport> {
     configs,
     previous: previousLatest ? readAnalysis(paths, previousLatest) : undefined,
     onLens: (i, n) => phase({ phase: "analyze", label: lensLabel, done: i, total: n }),
+    tables,
+    view: opts.analysisView,
+    frontends: ran.map((r) => ({
+      id: r.id,
+      files: r.files,
+      provides: [...r.frontend.provides],
+      capabilities: plugins.frontends.find((f) => f.manifest.id === r.id)?.manifest.capabilities,
+    })),
   });
   writeAnalysis(paths, analysis);
+  if (opts.writeFeatureTables !== false) {
+    writeFeatures(paths.features, id, tables);
+    pruneFeatures(
+      paths.features,
+      state.snapshots.map((s) => s.id),
+    );
+  }
   for (const r of analysis.lenses) {
     if (r.status !== "ok") say(`lens ${r.id}: ${r.reason ?? r.status}`);
   }

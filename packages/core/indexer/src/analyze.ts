@@ -1,11 +1,24 @@
 import { join } from "node:path";
-import type { IRDocument, KindRegistry } from "@insight/ir";
-import { IRView, type Lens, type LensFinding, type LensResult, type ProjectRoot } from "@insight/sdk";
+import type { IRDocument, IREdge, IRNode, KindRegistry } from "@insight/ir";
+import {
+  IRView,
+  RestrictedIRView,
+  type Lens,
+  type LensCoverage,
+  type LensFinding,
+  type LensResult,
+  type ProjectRoot,
+} from "@insight/sdk";
 import type { LoadedLens } from "./loader.js";
 import { canonicalJson, readJsonFile, sha256, writeFileAtomic } from "./util.js";
 import type { ProjectPaths } from "./paths.js";
+import { coverageFor, type CoverageFrontend } from "./capabilities.js";
+import { buildTables, tableIdOf, tablesToDoc, type FeatureTable } from "./features/tables.js";
 
 export const ANALYSIS_SCHEMA = 1;
+
+/** What lenses read. "tables" gives each lens only the features it declared; "legacy" gives it the whole document. */
+export type AnalysisView = "tables" | "legacy";
 
 export type LensStatus = "ok" | "unavailable" | "error";
 
@@ -19,6 +32,8 @@ export interface LensRecord {
   reused: boolean;
   /** Hash of the facets the lens reads, its settings and its version. */
   inputsHash: string;
+  /** How well each frontend covers the lens's needs and uses. Set for lenses that declare needs. */
+  coverage?: LensCoverage[];
   result?: LensResult;
 }
 
@@ -41,6 +56,12 @@ export interface AnalyzeInput {
   previous?: AnalysisFile;
   /** Called before each lens is considered, with its 0-based position in run order and the lens count. */
   onLens?: (i: number, n: number, id: string) => void;
+  /** Feature tables of `doc`, when the caller already built them. Built here otherwise. */
+  tables?: FeatureTable[];
+  /** Which view lenses read. Defaults to "tables". */
+  view?: AnalysisView;
+  /** The frontends that ran, for each lens's coverage. Without it, coverage is not attached. */
+  frontends?: CoverageFrontend[];
 }
 
 export function analysisPath(paths: ProjectPaths, snapshot: string): string {
@@ -91,13 +112,14 @@ export function inputsFor(lens: Lens, doc: IRDocument): { facets: string[]; node
  * unavailable. A lens whose inputs match the previous snapshot keeps its previous result.
  */
 export async function runAnalysis(input: AnalyzeInput): Promise<AnalysisFile> {
-  const view = new IRView({
-    nodes: input.doc.nodes,
-    edges: input.doc.edges,
-    findings: input.doc.findings,
-    registry: input.registry,
-  });
-  const present = view.facets();
+  const legacy = input.view === "legacy";
+  // The legacy path keeps one IRView over the whole document. The table path builds the tables once.
+  const full = legacy
+    ? new IRView({ nodes: input.doc.nodes, edges: input.doc.edges, findings: input.doc.findings, registry: input.registry })
+    : undefined;
+  const tables = legacy ? [] : (input.tables ?? buildTables(input.doc, input.registry));
+  const present = full ? full.facets() : presentFacets(tables);
+  const rowsByTables = new Map<string, { nodes: IRNode[]; edges: IREdge[] }>();
   const results = new Map<string, LensResult>();
   const records: LensRecord[] = [];
 
@@ -105,10 +127,23 @@ export async function runAnalysis(input: AnalyzeInput): Promise<AnalysisFile> {
   for (const [i, { lens, manifest }] of ordered.entries()) {
     input.onLens?.(i, ordered.length, lens.id);
     const config = input.configs[lens.id];
-    const inputs = inputsFor(lens, input.doc);
-    const inputsHash = sha256(
-      canonicalJson({ id: lens.id, version: manifest.version, config: config ?? null, ...inputs }),
-    );
+    const coverage = input.frontends === undefined ? undefined : coverageFor(lens, input.frontends);
+    let inputsHash: string;
+    let declared: FeatureTable[] = [];
+    if (legacy) {
+      const inputs = inputsFor(lens, input.doc);
+      inputsHash = sha256(canonicalJson({ id: lens.id, version: manifest.version, config: config ?? null, ...inputs }));
+    } else {
+      declared = declaredTables(lens, tables);
+      inputsHash = sha256(
+        canonicalJson({
+          id: lens.id,
+          version: manifest.version,
+          config: config ?? null,
+          tables: declared.map((t) => [t.id, t.hash]),
+        }),
+      );
+    }
     const previousRecord = input.previous?.lenses.find((r) => r.id === lens.id);
     const missing = lens.requires.filter((f) => !present.has(f));
     if (missing.length > 0) {
@@ -119,15 +154,17 @@ export async function runAnalysis(input: AnalyzeInput): Promise<AnalysisFile> {
         reason: `unavailable: no frontend provides ${missing.join(", ")}`,
         reused: false,
         inputsHash,
+        coverage,
       });
       continue;
     }
     if (previousRecord?.status === "ok" && previousRecord.inputsHash === inputsHash && previousRecord.result) {
       results.set(lens.id, previousRecord.result);
-      records.push({ ...previousRecord, reused: true });
+      records.push({ ...previousRecord, reused: true, coverage });
       continue;
     }
     try {
+      const view = full ?? restrictedView(lens, declared, input.doc, input.registry, rowsByTables);
       const raw = await lens.run(view, {
         root: input.root,
         config,
@@ -136,7 +173,7 @@ export async function runAnalysis(input: AnalyzeInput): Promise<AnalysisFile> {
       });
       const result = normalize(lens.id, raw);
       results.set(lens.id, result);
-      records.push({ id: lens.id, title: lens.title, status: "ok", reused: false, inputsHash, result });
+      records.push({ id: lens.id, title: lens.title, status: "ok", reused: false, inputsHash, result, coverage });
     } catch (err) {
       records.push({
         id: lens.id,
@@ -145,10 +182,88 @@ export async function runAnalysis(input: AnalyzeInput): Promise<AnalysisFile> {
         reason: (err as Error).message,
         reused: false,
         inputsHash,
+        coverage,
       });
     }
   }
   return { schema: ANALYSIS_SCHEMA, snapshot: input.snapshot, lenses: records };
+}
+
+/** The facets that have at least one node or edge: the facets of the node and edge tables. */
+function presentFacets(tables: readonly FeatureTable[]): Set<string> {
+  return new Set(tables.filter((t) => t.on !== "finding").map((t) => t.facet));
+}
+
+/**
+ * The tables a lens declared. A lens with `needs` declares its needs and uses (root kinds); any other lens
+ * declares the tables of its facets, requires and optional. Finding tables are never selected: findings are
+ * always visible to a lens.
+ */
+export function declaredTables(lens: Lens, tables: readonly FeatureTable[]): FeatureTable[] {
+  const selectable = tables.filter((t) => t.on !== "finding");
+  if (lens.needs !== undefined) {
+    const ids = new Set([...lens.needs, ...(lens.uses ?? [])]);
+    return selectable.filter((t) => ids.has(t.id));
+  }
+  const facets = new Set([...lens.requires, ...(lens.optional ?? [])]);
+  return selectable.filter((t) => facets.has(t.facet));
+}
+
+/**
+ * What a lens may query, taken from the registry rather than from the tables present. A lens with `needs` gets
+ * exactly needs ∪ uses (root kinds, present or not) and their facets. Any other lens gets every root kind whose
+ * facet is in requires ∪ optional. A declared kind with no rows is allowed and returns nothing.
+ */
+export function declaredFeatures(lens: Lens, registry: KindRegistry): { kinds: string[]; facets: string[] } {
+  const entries = registry.list().map((k) => ({ facet: k.facet, root: tableIdOf(k.kind, registry) }));
+  if (lens.needs !== undefined) {
+    const kinds = new Set([...lens.needs, ...(lens.uses ?? [])]);
+    return {
+      kinds: [...kinds],
+      facets: [...new Set(entries.filter((e) => kinds.has(e.root)).map((e) => e.facet))],
+    };
+  }
+  const facets = new Set([...lens.requires, ...(lens.optional ?? [])]);
+  return {
+    kinds: [...new Set(entries.filter((e) => facets.has(e.facet)).map((e) => e.root))],
+    facets: [...facets],
+  };
+}
+
+/**
+ * A RestrictedIRView for a lens over its declared tables, plus every finding. The row arrays are shared through
+ * `rowsByTables`, keyed by the declared table ids, so lenses with the same tables build them once.
+ */
+export function restrictedView(
+  lens: Lens,
+  declared: readonly FeatureTable[],
+  doc: IRDocument,
+  registry: KindRegistry,
+  rowsByTables: Map<string, { nodes: IRNode[]; edges: IREdge[] }> = new Map(),
+): RestrictedIRView {
+  const key = declared.map((t) => t.id).join("\n");
+  let rows = rowsByTables.get(key);
+  if (rows === undefined) {
+    const built = tablesToDoc(declared);
+    rows = { nodes: built.nodes, edges: built.edges };
+    rowsByTables.set(key, rows);
+  }
+  const { kinds: allowedKinds, facets: allowedFacets } = declaredFeatures(lens, registry);
+  return new RestrictedIRView({
+    nodes: rows.nodes,
+    edges: rows.edges,
+    findings: doc.findings,
+    registry,
+    allowedKinds,
+    allowedFacets,
+    lensId: lens.id,
+  });
+}
+
+/** A lens's restricted view over the tables of a whole document, for runs that do not share the analysis' tables. */
+export function restrictedViewOf(lens: Lens, doc: IRDocument, registry: KindRegistry): RestrictedIRView {
+  const tables = buildTables(doc, registry);
+  return restrictedView(lens, declaredTables(lens, tables), doc, registry);
 }
 
 /** Gives every lens finding its lens id and an id that is unique within the result. */

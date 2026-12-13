@@ -193,8 +193,32 @@ describe("the defaults", () => {
     expect(report.extracted.length).toBe(3);
     const saved = JSON.parse(readFileSync(join(state, "state.json"), "utf8")) as { snapshots: unknown[] };
     expect(saved.snapshots.length).toBe(1);
+    expect(existsSync(join(state, "features", "snapshots", `${report.snapshot}.json`))).toBe(true);
     // A symlink is never followed by the scanner, so it cannot pull in a file from outside the project.
     symlinkSync(join(SCRATCH, "a.txt"), join(root, "link.txt"));
     expect(scanProject(root).files.has("link.txt")).toBe(false);
+  });
+});
+
+describe("writeFeatureTables", () => {
+  it("writes no features dir when turned off", async () => {
+    const root = project("features-off");
+    const state = join(SCRATCH, "state-features-off");
+    await runIndex(baseOpts(root, { stateDir: state, writeFeatureTables: false }));
+    expect(existsSync(join(state, "features"))).toBe(false);
+  });
+
+  it("writes the snapshot manifest and every table file it lists by default", async () => {
+    const root = project("features-on");
+    const state = join(SCRATCH, "state-features-on");
+    const report = await runIndex(baseOpts(root, { stateDir: state }));
+    const manifestFile = join(state, "features", "snapshots", `${report.snapshot}.json`);
+    expect(existsSync(manifestFile)).toBe(true);
+    const manifest = JSON.parse(readFileSync(manifestFile, "utf8")) as { tables: Record<string, { hash: string }> };
+    const entries = Object.values(manifest.tables);
+    expect(entries.length).toBeGreaterThan(0);
+    for (const entry of entries) {
+      expect(existsSync(join(state, "features", "tables", `${entry.hash}.ndjson`))).toBe(true);
+    }
   });
 });

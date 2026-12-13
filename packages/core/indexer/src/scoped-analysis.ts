@@ -1,8 +1,8 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { IRDocument, KindRegistry } from "@insight/ir";
-import { IRView, type LensResult, type ProjectRoot } from "@insight/sdk";
-import { inputsFor, normalize, orderLenses, readAnalysis, type LensRecord } from "./analyze.js";
+import type { LensResult, ProjectRoot } from "@insight/sdk";
+import { inputsFor, normalize, orderLenses, readAnalysis, restrictedViewOf, type LensRecord } from "./analyze.js";
 import type { LoadedLens } from "./loader.js";
 import { projectPaths, type ProjectPaths } from "./paths.js";
 import { normalizeScope, ROOT_SCOPE, scopeDoc, scopeFacets } from "./scope.js";
@@ -147,7 +147,7 @@ async function runScoped(
   }
 
   try {
-    const view = new IRView({ nodes: run.scoped.nodes, edges: run.scoped.edges, findings: run.scoped.findings, registry: run.registry });
+    const view = restrictedViewOf(lens, run.scoped, run.registry);
     const raw = await lens.run(view, { root: run.root, scope: run.scope, config, previous, resultOf });
     const result = normalize(lens.id, raw);
     const record: LensRecord = { id: lens.id, title: lens.title, status: "ok", reused: false, inputsHash, result };
