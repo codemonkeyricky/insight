@@ -94,6 +94,34 @@ describe("cpp.type resolver: qualified names", () => {
   });
 });
 
+describe("cpp.type resolver: C++ candidates only", () => {
+  it("returns null when the only candidate is a TypeScript class", async () => {
+    expect(await resolve("Base", ["src/shapes.ts#Base"])).toBeNull();
+  });
+
+  it("returns null when the only candidate is a SystemVerilog class", async () => {
+    expect(await resolve("base_c", ["sv/classes.sv#base_c"])).toBeNull();
+  });
+
+  it("returns the C++ type as inferred when a TypeScript candidate of the same name exists", async () => {
+    expect(await resolve("Base", ["src/shapes.ts#Base", "cpp/base.h#geo::Base"])).toEqual({
+      targets: ["cpp/base.h#geo::Base"],
+      confidence: "inferred",
+      note: "unique type with this name",
+    });
+  });
+
+  it("counts only the C++ candidates toward the heuristic range", async () => {
+    const ids = [...many(2), "src/shapes.ts#Base", "sv/classes.sv#Base"];
+    expect(await resolve("Base", ids)).toEqual({ targets: many(2), confidence: "heuristic", note: "2 types with this name" });
+  });
+
+  it("accepts C and C++ source and header extensions", async () => {
+    expect(await resolve("Base", ["a/b.cc#Base"])).toMatchObject({ targets: ["a/b.cc#Base"] });
+    expect(await resolve("Base", ["a/b.hpp#Base"])).toMatchObject({ targets: ["a/b.hpp#Base"] });
+  });
+});
+
 describe("cpp.type resolver: no lookup", () => {
   it("returns null when the context has no findNodes", async () => {
     const bare = { root: { path: "/unused", name: "t", allowBuildTools: false }, fromFile: "x.cc", hasFile: () => false, hasNode: () => true, listFiles: () => [] };
