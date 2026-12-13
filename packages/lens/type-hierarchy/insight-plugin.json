@@ -1,0 +1,9 @@
+{
+  "id": "lens-type-hierarchy",
+  "version": "0.1.0",
+  "description": "Insight lens: type hierarchy (extends, implements, overrides) drawn as a tree and a table",
+  "irVersion": "^1.0",
+  "roles": {
+    "lens": "dist/index.js"
+  }
+}

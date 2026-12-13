@@ -1,0 +1,35 @@
+{
+  "name": "@insight/lens-type-hierarchy",
+  "version": "0.1.0",
+  "description": "Insight lens: type hierarchy (extends, implements, overrides) drawn as a tree and a table",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./hierarchy": {
+      "types": "./dist/hierarchy.d.ts",
+      "import": "./dist/hierarchy.js"
+    }
+  },
+  "files": [
+    "dist",
+    "insight-plugin.json"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@insight/ir": "workspace:*",
+    "@insight/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@insight/indexer": "workspace:*"
+  }
+}
