@@ -38,3 +38,11 @@ Hand-written, not taken from any project, and labelled as such in its own commen
 exercise the lock-order lens. `transfer()` takes `accounts_mu` then `audit_mu`; `reconcile()` takes them in
 the opposite order, and both run on threads. The lens should report one `cycle:accounts_mu|audit_mu`
 finding. `packages/core/indexer/test/lock-order-fixture.test.ts` checks that.
+
+## `mixed-hierarchy/`
+
+Hand-written, with TypeScript, C++ and SystemVerilog classes that inherit from each other. It exists to
+exercise the structure facets (`structure.extends`, `structure.implements`, `structure.overrides`) across
+frontends and the feature tables in a mixed repository. Each frontend's capability limits are noted where they
+apply: C++ `extends` is `partial` when a base is a template, dependent or macro, and SystemVerilog looks a base up
+by bare class name. The corpus is used by the parity harness, which compares the legacy and table analysis views.

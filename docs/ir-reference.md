@@ -235,6 +235,23 @@ A plugin supplies definitions in a JSON file named by the `kinds` field of its m
 
 Definitions from every plugin are merged into one registry. Each batch is checked as a whole. If any definition is invalid, the whole batch is rejected and the error names the plugin. Conflicts, missing parents and parent cycles are all reported with the plugin ids involved.
 
+## Feature store layout
+
+After an index run, the feature tables are written under `<state>/features/`. They are written only for local and CLI runs (`writeFeatureTables`); hosted and browser runs build them in memory only.
+
+- `snapshots/<snapshot>.json` is the manifest: `{schema: 1, snapshot, tables: {[id]: {hash, rows, facet, on, columns}}, capabilities}`.
+  - `on` is `"node"`, `"edge"` or `"finding"`.
+  - `columns` is the sorted union of the rows' top-level keys and `attrs.<k>` for each attribute. It is report-only: nothing enforces it yet.
+  - `capabilities` maps each feature to `{level, note?}`, copied from the frontends.
+- `tables/<hash>.ndjson` holds one table. Each row is `canonicalJson(row)`, and the rows are joined by `\n`. The file name is `hash = sha256(text)`.
+
+Rows are the IRNode, IREdge and IRFinding JSON records, unchanged, positions included.
+
+- **Table id:** the last entry of `registry.ancestors(kind)`, or the kind itself when it has none. Findings go in a table named `finding`.
+- **Order:** the tables are a stable partition of the document. The view joins the declared tables in sorted id order.
+
+Writes are idempotent. A table file is written only if `tables/<hash>.ndjson` is absent, and the manifest only if `snapshots/<snapshot>.json` is absent. Every run deletes any stale `index.sqlite` left in the state directory.
+
 ## Validating a file
 
 `validateIR(text, registry)` from `@insight/ir` parses NDJSON, checks each record against the core schema, checks each node and edge against its kind (facet, role, attributes), and by default requires every parent and edge endpoint to exist inside the same document. The result lists each problem with its line number.

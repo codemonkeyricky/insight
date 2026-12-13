@@ -7,7 +7,7 @@ packages/
     sdk/     @insight/sdk       plugin interfaces, IRView; fixtures at @insight/sdk/testing, conformance at @insight/sdk/conformance
     model/   @insight/model     project model, scopes, refs, system + arch model
     flow/    @insight/flow      control-flow charts and execution model
-    indexer/ @insight/indexer   plugin loader, Merkle, shards, pipeline, SQLite index (Node only)
+    indexer/ @insight/indexer   plugin loader, Merkle, shards, pipeline, feature tables (Node only)
   frontend/ bazel cmake cpp systemverilog typescript    (plugins: produce IR)
   lens/     calls concurrency-map dependencies effects execution flow-complexity lock-order states   (plugins: consume IR)
 apps/ cli export hosted server storage-worker web   (deployables)
