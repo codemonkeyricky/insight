@@ -56,7 +56,7 @@ export async function exportProject(opts: ExportOptions): Promise<ExportResult> 
       full: true,
       allowBuildTools: false,
       projectPlugins: false,
-      writeIndexDb: false,
+      writeFeatureTables: false,
       limits: opts.limits ?? HOSTED_LIMITS,
       keepSnapshots: 1,
       commit: gitCommit,
