@@ -1,5 +1,5 @@
 /**
- * web-tree-sitter for the browser. The C/C++ and SystemVerilog frontends load it through require and then load their
+ * web-tree-sitter for the browser. The C/C++, SystemVerilog and Python frontends load it through require and then load their
  * grammar by the path require.resolve returns. This registers a copy of the module whose init and Language.load read
  * the runtime and each grammar as bytes from a reader: a fetch relative to the worker module in a browser, or a reader
  * the caller injects (the Node parity run). Nothing is read until a frontend first parses a file of its language, so a
@@ -16,6 +16,7 @@ export const GRAMMAR_FILES = {
   runtime: "web-tree-sitter.wasm",
   cpp: "tree-sitter-cpp.wasm",
   systemverilog: "tree-sitter-systemverilog.wasm",
+  python: "tree-sitter-python.wasm",
 } as const;
 
 let baseUrl: string | undefined;
@@ -63,3 +64,4 @@ export const browserTreeSitter = { ...TreeSitter, Parser: BrowserParser, Languag
 registerModule("web-tree-sitter", browserTreeSitter);
 registerModule("tree-sitter-cpp/tree-sitter-cpp.wasm", null, GRAMMAR_FILES.cpp);
 registerModule("tree-sitter-systemverilog/tree-sitter-systemverilog.wasm", null, GRAMMAR_FILES.systemverilog);
+registerModule("tree-sitter-python/tree-sitter-python.wasm", null, GRAMMAR_FILES.python);

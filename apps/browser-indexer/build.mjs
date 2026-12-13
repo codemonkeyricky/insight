@@ -43,7 +43,7 @@ function mountJsonTree(dir) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
     if (e.isDirectory()) mountJsonTree(p);
-    else if (e.name.endsWith(".json")) mountText(p);
+    else if (e.name.endsWith(".json") || e.name.endsWith(".scm")) mountText(p);
   }
 }
 function walk(dir, depth) {
@@ -126,6 +126,7 @@ function copyGrammarFiles(outDir) {
     ["web-tree-sitter/web-tree-sitter.wasm", "web-tree-sitter.wasm"],
     ["tree-sitter-cpp/tree-sitter-cpp.wasm", "tree-sitter-cpp.wasm"],
     ["tree-sitter-systemverilog/tree-sitter-systemverilog.wasm", "tree-sitter-systemverilog.wasm"],
+    ["tree-sitter-python/tree-sitter-python.wasm", "tree-sitter-python.wasm"],
   ];
   for (const [from, to] of wasm) copyFileSync(req.resolve(from), join(outDir, to));
 }
