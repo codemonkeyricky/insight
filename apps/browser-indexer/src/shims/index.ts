@@ -32,7 +32,6 @@ export const ALIASES: Readonly<Record<string, string>> = {
   "node:zlib": "zlib.ts",
   "util": "util.ts",
   "node:util": "util.ts",
-  "better-sqlite3": "better-sqlite3.ts",
 };
 
 /** The shim file for a specifier, or undefined when the specifier is not shimmed. */

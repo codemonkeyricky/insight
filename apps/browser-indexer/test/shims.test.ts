@@ -18,7 +18,6 @@ import { process as shimProcess } from "../src/shims/process.js";
 import * as url from "../src/shims/url.js";
 import { parseArgs } from "../src/shims/util.js";
 import { gzipSync } from "../src/shims/zlib.js";
-import Database from "../src/shims/better-sqlite3.js";
 import { Worker } from "../src/shims/worker_threads.js";
 import { EventEmitter } from "../src/shims/events.js";
 
@@ -331,10 +330,9 @@ describe("module registry", () => {
 });
 
 describe("stubs throw when called, never at import", () => {
-  it("child_process, worker_threads, better-sqlite3, zlib and util throw on use", () => {
+  it("child_process, worker_threads, zlib and util throw on use", () => {
     expect(() => childProcess.execFileSync("git", ["status"])).toThrow(/not available in the browser/);
     expect(() => new Worker("./w.js")).toThrow(/not available in the browser/);
-    expect(() => new Database("/w/x.db")).toThrow(/not available in the browser/);
     expect(() => gzipSync("text")).toThrow(/not available in the browser/);
     expect(() => parseArgs({})).toThrow(/not available in the browser/);
   });
@@ -347,11 +345,10 @@ describe("alias table", () => {
       expect(file, spec).toBeDefined();
       expect(realFs.existsSync(realPath.join(SHIMS_DIR, file as string)), file).toBe(true);
     }
-    expect(shimFor("better-sqlite3")).toBe("better-sqlite3.ts");
     expect(shimFor("fs")).toBe(shimFor("node:fs"));
   });
 
-  it("covers every node: or better-sqlite3 import in the indexer, the plugins, the server and the export app", () => {
+  it("covers every node: import in the indexer, the plugins, the server and the export app", () => {
     const roots = ["packages/core", "packages/lens", "packages/frontend", "apps/server/src", "apps/export/src"].map((r) =>
       realPath.join(REPO_ROOT, r),
     );
@@ -364,9 +361,9 @@ describe("alias table", () => {
         if (entry.isDirectory()) walk(full);
         else if (/\.(ts|tsx|js|mjs)$/.test(entry.name)) {
           const text = realFs.readFileSync(full, "utf8");
-          for (const m of text.matchAll(/(?:from\s+|import\(\s*)["']((?:node:)?[a-z_/]+|better-sqlite3)["']/g)) {
+          for (const m of text.matchAll(/(?:from\s+|import\(\s*)["']((?:node:)?[a-z_/]+)["']/g)) {
             const spec = m[1] as string;
-            if (spec.startsWith("node:") || spec === "better-sqlite3") specs.add(spec);
+            if (spec.startsWith("node:")) specs.add(spec);
           }
         }
       }
