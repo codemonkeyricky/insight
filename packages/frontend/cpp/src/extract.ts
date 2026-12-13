@@ -850,6 +850,39 @@ export function emitUnit(project: Project, rel: string): IRBatch {
     if (h) handleInit(h, container, n, n.namedChild(1));
   };
 
+  /**
+   * The base classes of a class or struct, one `structure.extends` edge each in declaration order.
+   * The access specifier and `virtual` apply to the base that follows them only, and default to
+   * private for a class and public for a struct.
+   */
+  const emitBases = (n: SyntaxNode, from: NodeId) => {
+    const clause = n.namedChildren.find((c) => c.type === "base_class_clause");
+    if (!clause) return;
+    const defaultAccess = n.type === "class_specifier" ? "private" : "public";
+    let access = defaultAccess;
+    let isVirtual = false;
+    let order = 0;
+    for (const c of clause.children) {
+      if (c.type === "access_specifier") access = c.text;
+      else if (c.type === "virtual") isVirtual = true;
+      else if (c.type === "type_identifier" || c.type === "qualified_identifier" || c.type === "template_type") {
+        const text = stripTemplates(norm(c.text));
+        edge({
+          from,
+          to: { unresolved: { scheme: "cpp.type", text } },
+          facet: "structure",
+          kind: "structure.extends",
+          attrs: { order, declared: "explicit", visibility: access, virtual: isVirtual },
+          span: spanOf(rel, c),
+          provenance: prov,
+        });
+        order++;
+        access = defaultAccess;
+        isVirtual = false;
+      }
+    }
+  };
+
   const visit = (n: SyntaxNode, container: NodeId, fn: FnDecl | undefined): void => {
     let nextContainer = container;
     let nextFn = fn;
@@ -877,6 +910,25 @@ export function emitUnit(project: Project, rel: string): IRBatch {
             kind: "structure.type",
             parent: container,
             attrs: { name: stripTemplates(norm(nameNode.text)), typeKind: n.type === "class_specifier" ? "class" : "struct" },
+            span: spanOf(rel, n),
+            provenance: prov,
+          });
+          emitBases(n, id);
+          nextContainer = id;
+        }
+        break;
+      }
+      case "union_specifier": {
+        const nameNode = n.childForFieldName("name");
+        if (nameNode && nameNode.text.trim() !== "" && n.childForFieldName("body")) {
+          const qname = [...scopeOf(n).path, stripTemplates(norm(nameNode.text))].join("::");
+          const id = ids.take(`${rel}#${qname}`);
+          node({
+            id,
+            facet: "structure",
+            kind: "structure.type",
+            parent: container,
+            attrs: { name: stripTemplates(norm(nameNode.text)), typeKind: "union" },
             span: spanOf(rel, n),
             provenance: prov,
           });
