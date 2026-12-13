@@ -1,15 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { IndexLimitError, runIndex, scanProject, type IndexOptions, type IndexReport } from "../src/index.js";
-
-// Counts how many times better-sqlite3 is loaded. The core imports it lazily, so a run without an index database never loads it.
-const sqlite = vi.hoisted(() => ({ loads: 0 }));
-vi.mock("better-sqlite3", async (importOriginal) => {
-  sqlite.loads++;
-  return importOriginal();
-});
 
 const here = dirname(fileURLToPath(import.meta.url));
 // Scratch lives inside this package and is removed after the tests.
@@ -101,24 +94,16 @@ afterAll(() => {
   rmSync(SCRATCH, { recursive: true, force: true });
 });
 
-describe("writeIndexDb", () => {
-  it("writes no index.sqlite and never loads better-sqlite3 when turned off", async () => {
-    const root = project("db-off");
-    const state = join(SCRATCH, "state-db-off");
-    // This is the first run in the file, so the driver has not been loaded by anything before it.
-    expect(sqlite.loads).toBe(0);
-    const report = await runIndex(baseOpts(root, { writeIndexDb: false, stateDir: state }));
+describe("legacy index", () => {
+  it("removes a stale index.sqlite left in the state dir by an older version", async () => {
+    const root = project("legacy-index");
+    const state = join(SCRATCH, "state-legacy-index");
+    mkdirSync(state, { recursive: true });
+    writeFileSync(join(state, "index.sqlite"), "");
+    expect(existsSync(join(state, "index.sqlite"))).toBe(true);
+    const report = await runIndex(baseOpts(root, { stateDir: state }));
     expect(report.snapshot).toBeTruthy();
     expect(existsSync(join(state, "index.sqlite"))).toBe(false);
-    expect(sqlite.loads).toBe(0);
-  });
-
-  it("writes index.sqlite by default and then loads better-sqlite3", async () => {
-    const root = project("db-on");
-    const state = join(SCRATCH, "state-db-on");
-    await runIndex(baseOpts(root, { stateDir: state }));
-    expect(existsSync(join(state, "index.sqlite"))).toBe(true);
-    expect(sqlite.loads).toBeGreaterThan(0);
   });
 });
 
@@ -206,11 +191,34 @@ describe("the defaults", () => {
     const state = join(SCRATCH, "state-local-default");
     const report = await runIndex(baseOpts(root, { stateDir: state }));
     expect(report.extracted.length).toBe(3);
-    expect(statSync(join(state, "index.sqlite")).size).toBeGreaterThan(0);
     const saved = JSON.parse(readFileSync(join(state, "state.json"), "utf8")) as { snapshots: unknown[] };
     expect(saved.snapshots.length).toBe(1);
+    expect(existsSync(join(state, "features", "snapshots", `${report.snapshot}.json`))).toBe(true);
     // A symlink is never followed by the scanner, so it cannot pull in a file from outside the project.
     symlinkSync(join(SCRATCH, "a.txt"), join(root, "link.txt"));
     expect(scanProject(root).files.has("link.txt")).toBe(false);
+  });
+});
+
+describe("writeFeatureTables", () => {
+  it("writes no features dir when turned off", async () => {
+    const root = project("features-off");
+    const state = join(SCRATCH, "state-features-off");
+    await runIndex(baseOpts(root, { stateDir: state, writeFeatureTables: false }));
+    expect(existsSync(join(state, "features"))).toBe(false);
+  });
+
+  it("writes the snapshot manifest and every table file it lists by default", async () => {
+    const root = project("features-on");
+    const state = join(SCRATCH, "state-features-on");
+    const report = await runIndex(baseOpts(root, { stateDir: state }));
+    const manifestFile = join(state, "features", "snapshots", `${report.snapshot}.json`);
+    expect(existsSync(manifestFile)).toBe(true);
+    const manifest = JSON.parse(readFileSync(manifestFile, "utf8")) as { tables: Record<string, { hash: string }> };
+    const entries = Object.values(manifest.tables);
+    expect(entries.length).toBeGreaterThan(0);
+    for (const entry of entries) {
+      expect(existsSync(join(state, "features", "tables", `${entry.hash}.ndjson`))).toBe(true);
+    }
   });
 });

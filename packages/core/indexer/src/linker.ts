@@ -1,4 +1,4 @@
-import type { IRDocument, IREdge, IRFinding, IRNode, IRRecord, NodeId, Provenance } from "@insight/ir";
+import type { IRDocument, IREdge, IRFinding, IRNode, IRRecord, KindRegistry, NodeId, Provenance } from "@insight/ir";
 import type { ProjectRoot, ResolveAnswer, Resolver, ResolveContext } from "@insight/sdk";
 import { narrowByBuildGraph } from "./narrow.js";
 import { compareStrings } from "./util.js";
@@ -27,6 +27,10 @@ export interface LinkInput {
   resolvers: LinkResolver[];
   /** Narrow ambiguous call candidates by the build graph after resolution. Defaults to true. */
   narrowByBuildGraph?: boolean;
+  /**
+   * Kind registry for subkind-aware findNodes lookups. Without it a lookup matches the exact kind only.
+   */
+  registry?: Pick<KindRegistry, "subkinds">;
 }
 
 export interface LinkResult {
@@ -100,6 +104,22 @@ export async function link(input: LinkInput): Promise<LinkResult> {
   const extra: { edge: IREdge; file: string }[] = [];
   // One map for this link run only, shared by every resolve call in it (see ResolveContext.runCache).
   const runCache = new Map<string, unknown>();
+  // Nodes by their attrs.name, built on the first lookup. Resolution adds no nodes, so the map stays valid.
+  let byName: Map<string, NodeId[]> | undefined;
+  const findNodes = (q: { kind: string; name: string }): NodeId[] => {
+    if (byName === undefined) {
+      byName = new Map();
+      for (const node of nodes.values()) {
+        const name = node.attrs.name;
+        if (typeof name !== "string") continue;
+        const list = byName.get(name) ?? [];
+        list.push(node.id);
+        byName.set(name, list);
+      }
+    }
+    const kinds = new Set(input.registry?.subkinds(q.kind) ?? [q.kind]);
+    return (byName.get(q.name) ?? []).filter((id) => kinds.has(nodes.get(id)?.kind ?? ""));
+  };
   for (const { edge, file } of edges) {
     const to = edge.to;
     if (typeof to === "string" || "candidates" in to) continue;
@@ -110,6 +130,7 @@ export async function link(input: LinkInput): Promise<LinkResult> {
       attrs: edge.attrs,
       hasFile: (p) => fileSet.has(p),
       hasNode: (n) => nodes.has(n),
+      findNodes,
       listFiles: () => input.files,
       runCache,
     };

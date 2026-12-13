@@ -27,6 +27,13 @@ describe("chooseStateDir", () => {
     expect(chooseStateDir(join(scratch, "home-x"), "id1", { kind: "path", path: dir })).toBe(join(dir, ".insight"));
   });
 
+  it("keeps the state in a folder whose only index marker is state.json", () => {
+    const dir = folder("json-only");
+    mkdirSync(join(dir, ".insight"), { recursive: true });
+    writeFileSync(join(dir, ".insight", "state.json"), "{}");
+    expect(chooseStateDir(join(scratch, "home-j"), "id2", { kind: "path", path: dir })).toBe(join(dir, ".insight"));
+  });
+
   it("puts a git project's state under the home, even when the checkout has a .insight folder", () => {
     const home = join(scratch, "home-git");
     const source = { kind: "git" as const, url: "https://example.com/r.git", checkout: join(home, "clones", "g1") };
@@ -75,7 +82,7 @@ describe("deleting a project", () => {
     const server = await buildServer({ home, autostart: false, webDist: null });
     const rec = server.registry.add({ path: dir });
     mkdirSync(rec.stateDir, { recursive: true });
-    writeFileSync(join(rec.stateDir, "index.sqlite"), "");
+    writeFileSync(join(rec.stateDir, "state.json"), "{}");
     const res = await server.app.inject({ method: "DELETE", url: `/api/projects/${rec.id}` });
     expect(res.statusCode).toBe(204);
     expect(existsSync(rec.stateDir)).toBe(false);

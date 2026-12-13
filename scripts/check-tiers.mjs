@@ -24,7 +24,6 @@ const EXPECTED_NODES = [
   { name: "apps/hosted", tier: "backend", role: "function", platform: "vercel", match: (n) => n.path === "apps/hosted" },
   { name: "apps/storage-worker", tier: "backend", role: "worker", platform: "cloudflare", match: (n) => n.label === "insight-storage" || n.path === "apps/storage-worker" },
   { name: "Cloudflare KV", tier: "storage", match: (n) => /cloudflare.*kv|kv/i.test(n.label) && n.tier === "storage" },
-  { name: "SQLite", tier: "storage", match: (n) => /sqlite/i.test(n.label) && n.tier === "storage" },
   { name: "Local disk", tier: "storage", match: (n) => /local disk/i.test(n.label) && n.tier === "storage" },
   { name: "GitHub API", tier: "external", match: (n) => /github api/i.test(n.label) },
   { name: "codeload", tier: "external", match: (n) => /codeload/i.test(n.label) },
@@ -45,7 +44,6 @@ const EXPECTED_EDGES = [
   // A POST to github.com (the OAuth token exchange in apps/hosted/src/auth.ts), so the verb is requests, not reads.
   { from: "apps/hosted", to: "github.com", verb: "requests" },
   { from: "apps/storage-worker", to: "Cloudflare KV", verb: "reads" },
-  { from: "apps/server", to: "SQLite", verb: "opens" },
   { from: "apps/server", to: "Local disk" },
   { from: "apps/cli", to: "apps/server", verb: "spawns" },
   { from: "apps/cli", to: "apps/server", verb: "requests" },

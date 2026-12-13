@@ -7,7 +7,7 @@
  * it. This one policy is therefore deliberately explicit: a leading slash is refused rather than stripped (`/apps` and
  * `apps` never name different things), and `..` is refused after backslash conversion, even when the request also
  * carries `fn=`. Prefer @insight/flow over @insight/indexer as the home: every caller already depends on flow, while
- * indexer would pull better-sqlite3 into the hosted Function's bundle.
+ * indexer would pull the Node-only modules into the hosted Function's bundle.
  */
 export class ScopeInputError extends Error {
   constructor(message: string) {

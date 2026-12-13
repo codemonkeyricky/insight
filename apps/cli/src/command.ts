@@ -10,7 +10,7 @@ const USAGE = `usage:
   insight coupling <fn|file|scope> [--path <dir>] [--state <dir>] [--json]
   insight serve [path...] [--port <n>] [--host <addr>] [--home <dir>] [--no-open]
 
-  index    Extract IR for a project and write the snapshot, shards and SQLite index under <path>/.insight
+  index    Extract IR for a project and write the snapshot, shards and feature tables under <path>/.insight
   coupling Read the coupling footprint of a function, file or folder from an existing snapshot (never indexes)
   --path   The project folder (coupling; default the current directory)
   --state  Write the generated state to <dir> instead of <path>/.insight. For coupling, read it from there

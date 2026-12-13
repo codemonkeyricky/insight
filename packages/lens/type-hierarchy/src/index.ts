@@ -19,6 +19,8 @@ export const lensTypeHierarchy: Lens = {
   id: "lens-type-hierarchy",
   title: "Type hierarchy",
   requires: ["structure"],
+  needs: ["structure.type", "structure.extends", "structure.implements"],
+  uses: ["structure.overrides"],
 
   async run(view: IRView): Promise<LensResult> {
     const nodes = view.nodes({ facet: "structure" });

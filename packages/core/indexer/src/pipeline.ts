@@ -9,12 +9,13 @@ import { diffTrees, scanProject, type StatCache, type TreeDiff, type TreeNode } 
 import { formatBytes, type IndexLimits } from "./limits.js";
 import { projectPaths, type ProjectPaths } from "./paths.js";
 import { computeCoverage, type CoverageRow, type CoverageShard } from "./coverage.js";
-import { writeIndex, readIndexedSnapshot } from "./indexdb.js";
 import { KEEP_SNAPSHOTS, loadState, saveState, type FrontendState, type IndexState, type ShardEntry } from "./state.js";
 import { gcShards, readShard, shardKey, shardName, writeShard } from "./shards.js";
 import { deleteSnapshot, serializeDocument, snapshotExists, snapshotId, writeSnapshot } from "./snapshots.js";
 import { canonicalJson, readJsonFile, sha256, writeFileAtomic } from "./util.js";
-import { analysisPath, readAnalysis, runAnalysis, writeAnalysis, type LensRecord } from "./analyze.js";
+import { analysisPath, readAnalysis, runAnalysis, writeAnalysis, type AnalysisView, type LensRecord } from "./analyze.js";
+import { buildTables } from "./features/tables.js";
+import { pruneFeatures, writeFeatures } from "./features/filestore.js";
 
 /** The stages of a run, in the order they happen. */
 export type IndexPhase = "scan" | "extract" | "link" | "analyze" | "save";
@@ -52,8 +53,10 @@ export interface IndexOptions extends LoadOptions {
    * sets it to a folder under its home, so the user's folder stays clean.
    */
   stateDir?: string;
-  /** Write the SQLite index to `index.sqlite`. Defaults to true. Off when the index is only read through the server. */
-  writeIndexDb?: boolean;
+  /** Write the feature tables under <state>/features. Defaults to true; off for hosted and browser runs. */
+  writeFeatureTables?: boolean;
+  /** What lenses read: "tables" (the default) gives each lens its declared features, "legacy" the whole document. */
+  analysisView?: AnalysisView;
   /** Narrow ambiguous call candidates by the build graph. Defaults to true. */
   narrowByBuildGraph?: boolean;
   /** Caps on what the run reads. Unset means no caps. Files over `maxFileBytes` are skipped with a warning. */
@@ -395,6 +398,7 @@ export async function runIndex(opts: IndexOptions): Promise<IndexReport> {
     shards,
     resolvers: plugins.resolvers.map((r) => ({ id: r.manifest.id, resolver: r.resolver, fallback: r.fallback })),
     narrowByBuildGraph: opts.narrowByBuildGraph,
+    registry: plugins.registry,
   });
   if (linked.narrowed > 0) say(`linker: narrowed ${linked.narrowed} calls by build graph`);
   const text = serializeDocument(linked.doc);
@@ -436,6 +440,7 @@ export async function runIndex(opts: IndexOptions): Promise<IndexReport> {
   }
   const lensLabel = "Running lenses";
   phase({ phase: "analyze", label: lensLabel, done: 0, total: plugins.lenses.length });
+  const tables = buildTables(linked.doc, plugins.registry);
   const analysis = await runAnalysis({
     doc: linked.doc,
     registry: plugins.registry,
@@ -445,16 +450,32 @@ export async function runIndex(opts: IndexOptions): Promise<IndexReport> {
     configs,
     previous: previousLatest ? readAnalysis(paths, previousLatest) : undefined,
     onLens: (i, n) => phase({ phase: "analyze", label: lensLabel, done: i, total: n }),
+    tables,
+    view: opts.analysisView,
+    frontends: ran.map((r) => ({
+      id: r.id,
+      files: r.files,
+      provides: [...r.frontend.provides],
+      capabilities: plugins.frontends.find((f) => f.manifest.id === r.id)?.manifest.capabilities,
+    })),
   });
   writeAnalysis(paths, analysis);
+  if (opts.writeFeatureTables !== false) {
+    writeFeatures(paths.features, id, tables);
+    pruneFeatures(
+      paths.features,
+      state.snapshots.map((s) => s.id),
+    );
+  }
   for (const r of analysis.lenses) {
     if (r.status !== "ok") say(`lens ${r.id}: ${r.reason ?? r.status}`);
   }
   state.latest = id;
 
   phase({ phase: "save", label: "Saving" });
-  if (opts.writeIndexDb !== false && (await readIndexedSnapshot(paths.indexDb)) !== id) {
-    await writeIndex(paths.indexDb, linked.doc, id);
+  // index.sqlite is a derived file from older versions. Remove it so no misleading artefact is left behind.
+  for (const suffix of ["", "-journal", "-wal", "-shm"]) {
+    rmSync(join(paths.state, `index.sqlite${suffix}`), { force: true });
   }
 
   state.frontends = nextFrontends;

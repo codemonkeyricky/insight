@@ -13,7 +13,7 @@ export interface ProjectPaths {
   stateFile: string;
   treeFile: string;
   statCache: string;
-  indexDb: string;
+  features: string;
   localPlugins: string;
   analysis: string;
   lensConfigs: string;
@@ -39,7 +39,7 @@ export function projectPaths(root: string, stateDir?: string): ProjectPaths {
     stateFile: join(state, "state.json"),
     treeFile: join(state, "tree.json"),
     statCache: join(state, "stat-cache.json"),
-    indexDb: join(state, "index.sqlite"),
+    features: join(state, "features"),
     localPlugins: join(inputs, "plugins"),
     analysis: join(state, "analysis"),
     lensConfigs: join(inputs, "lenses"),

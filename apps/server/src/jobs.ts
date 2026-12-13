@@ -47,8 +47,8 @@ export type JobEvent =
 export interface IndexingOptions {
   /** Load the project's own `.insight/plugins` and lens settings. See IndexOptions. Defaults to true. */
   projectPlugins?: boolean;
-  /** Write the SQLite index. Defaults to true. */
-  writeIndexDb?: boolean;
+  /** Write the feature tables. Defaults to true. */
+  writeFeatureTables?: boolean;
   /** Caps on what a run reads. Unset means no caps. */
   limits?: IndexLimits;
   /** Snapshots kept per project. Defaults to the core default. */
@@ -214,7 +214,7 @@ export class JobRunner {
         full,
         allowBuildTools: project.allowBuildTools && indexing.allowBuildTools !== false,
         projectPlugins: indexing.projectPlugins,
-        writeIndexDb: indexing.writeIndexDb,
+        writeFeatureTables: indexing.writeFeatureTables,
         limits: indexing.limits,
         keepSnapshots: indexing.keepSnapshots,
         commit,

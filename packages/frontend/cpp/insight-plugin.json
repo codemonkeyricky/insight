@@ -38,11 +38,28 @@
   "kinds": "data/kinds.json",
   "roles": {
     "frontend": "dist/index.js",
-    "resolver": {
-      "scheme": "cpp.include",
-      "entry": "dist/resolve.js",
-      "priority": 10,
-      "fallback": true
-    }
+    "resolver": [
+      {
+        "scheme": "cpp.include",
+        "entry": "dist/resolve.js",
+        "priority": 10,
+        "fallback": true
+      },
+      {
+        "scheme": "cpp.type",
+        "entry": "dist/resolve.js",
+        "export": "typeResolver",
+        "priority": 10,
+        "fallback": true
+      }
+    ]
+  },
+  "capabilities": {
+    "structure.extends": {
+      "level": "partial",
+      "note": "bases resolve by name; template, dependent and macro bases stay external"
+    },
+    "structure.implements": { "level": "n/a" },
+    "structure.overrides": { "level": "none" }
   }
 }

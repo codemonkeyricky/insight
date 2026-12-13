@@ -17,7 +17,7 @@ Production is the **hosted build**: the static `apps/web` (`build:hosted`) plus 
 
 Every production deploy of `system-insight` moves the domain to the new deployment.
 
-**Never deploy `apps/server`.** It is the local-only Fastify app: it listens on a port and uses `~/.insight`, sqlite and `git` subprocesses. It does not run on Vercel.
+**Never deploy `apps/server`.** It is the local-only Fastify app: it listens on a port and uses `~/.insight` and `git` subprocesses. It does not run on Vercel.
 
 ### Deploy steps
 

@@ -11,7 +11,6 @@
 // The Function holds node_modules from `pnpm deploy --prod` (hoisted linker, so no symlinks), the hosted dist, the built-in
 // plugins under packages/ (frontends and lenses; cmake is packages/frontend/cmake), and a pnpm-workspace.yaml marker at its root. Core finds built-in plugins by walking
 // up from its own file to pnpm-workspace.yaml, so the marker makes that root the bundle, not the repository.
-// better-sqlite3 is dropped: the hosted export never opens index.sqlite (writeIndexDb is false), and it is imported lazily.
 //
 //   KV_PUBLIC_BASE=https://insight-storage.<account>.workers.dev node scripts/build-vercel-hosted.mjs <outDir>
 //   (KV_PUBLIC_BASE falls back to R2_PUBLIC_BASE)
@@ -186,7 +185,6 @@ try {
   run("pnpm", ["--filter", "@insight/hosted", "deploy", "--prod", "--config.node-linker=hoisted", deployDir]);
   const modules = join(deployDir, "node_modules");
   rmSync(join(modules, ".bin"), { recursive: true, force: true });
-  rmSync(join(modules, "better-sqlite3"), { recursive: true, force: true });
 
   const plugins = builtinPlugins();
   for (const fn of FUNCTIONS) {

@@ -261,6 +261,7 @@ export const lensExecution: Lens = {
   id: "lens-execution",
   title: "Processes & threads",
   requires: ["structure", "concurrency"],
+  optional: ["flow", "effects"],
 
   async run(view, ctx): Promise<LensResult> {
     const label = ctx.scope || ctx.root.name || "project";

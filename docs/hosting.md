@@ -230,8 +230,7 @@ CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… npx wrangler@4 deploy
    under `packages/`, and a `pnpm-workspace.yaml` marker at its root.
 
    Built-in plugins: core discovers them by walking up from its own file to `pnpm-workspace.yaml`. The marker makes the
-   function's root the plugin root, so the plugins are found with no code change. `better-sqlite3` is removed from the
-   bundle: the hosted export never opens `index.sqlite`, and core imports it lazily.
+   function's root the plugin root, so the plugins are found with no code change.
 
 2. Deploy the prebuilt output. Link the project once (`vercel link`), then from `<outDir>`:
 

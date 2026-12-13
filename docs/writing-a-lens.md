@@ -181,6 +181,32 @@ export default lens;
 
 Note that a function with no callers may still be an entry point. A lens that reports it should say so in its message or leave it at `info`.
 
+## Features, restricted views and coverage
+
+A lens declares the feature ids it reads, in addition to the facets in `requires` and `optional`:
+
+- `needs`: features the lens cannot run without. A missing one makes the lens unavailable, as a missing `requires` facet does.
+- `uses`: features it reads when they are present. The lens still runs without them and sees fewer results.
+
+`defineLens({needs, uses, run(view: FeatureView<…>)})` types the view so that a literal feature id the lens did not declare is a compile error. At runtime, the view is a `RestrictedIRView`, which extends `IRView`. Reading an undeclared kind or facet throws `UndeclaredFeatureError` with the message `undeclared feature <x> read by lens <id>`. The view holds only the declared tables.
+
+Coverage is reported for every lens:
+
+- `LensRecord.coverage` lists `{frontend, feature, level, note}` for each frontend that has at least one file, and for each feature in `needs ∪ uses`.
+- `level` comes from the frontend manifest's `capabilities` map (`full`, `partial`, `none` or `n/a`), with the optional `note`.
+- A feature the frontend does not declare is `partial` ("capability not declared") when the frontend provides the feature's facet, and `none` otherwise.
+- Coverage is informational. Results and availability do not change because of it.
+
+## Reuse and the cache key
+
+A lens is reused when its inputs are unchanged. The inputs are its manifest `version`, its `config`, and the hash of each table it declares:
+
+```
+inputsHash = sha256(canonicalJson({id, version, config, tables: [[tableId, hash], …]}))
+```
+
+The tables are the declared ones, in sorted id order. A table's hash covers its full rows, positions included. Lens results carry spans, so a hash without positions would let a lens reuse a result with stale spans. Because each table hash changes only when a table's rows change, an edit to one file invalidates only the lenses that read a table holding rows from that file. Analyses written before this change miss the cache once.
+
 ## Testing
 
 Build IR in the test with the fixtures at `@insight/sdk/testing`, not by running a frontend. Import them as a namespace, `import * as irFixtures from "@insight/sdk/testing"`:

@@ -55,13 +55,15 @@ function walk(dir, depth) {
     mountText(manifestPath);
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
     if (typeof manifest.kinds === "string") mountText(join(dir, manifest.kinds));
-    // A role is a path (frontend, lens) or an object with an entry path (resolver: scheme, entry, priority). The loader imports each.
-    for (const role of Object.values(manifest.roles ?? {})) {
+    // A role is a path (frontend, lens), an object with an entry path (resolver: scheme, entry, priority), or an array of those
+    // (cpp resolver: one object per scheme). Flatten them; the loader imports each entry file once, even when several roles share it.
+    for (const role of Object.values(manifest.roles ?? {}).flat()) {
       const rel = typeof role === "string" ? role : typeof role?.entry === "string" ? role.entry : undefined;
       if (rel === undefined) continue;
       const file = resolve(dir, rel);
       if (!existsSync(file)) throw new Error(`plugin ${manifest.id}: entry ${rel} is missing; build it first`);
-      entries.push({ key: virtualOf(file), file });
+      const key = virtualOf(file);
+      if (!entries.some((e) => e.key === key)) entries.push({ key, file });
     }
   }
   for (const e of readdirSync(dir, { withFileTypes: true })) {

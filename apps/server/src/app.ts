@@ -98,8 +98,8 @@ export interface ServerOptions {
   adminToken?: string;
   /** Load a project's own `.insight/plugins` and lens settings. Defaults to true, false when hosted. */
   projectPlugins?: boolean;
-  /** Write the SQLite index. Defaults to true, false when hosted. */
-  writeIndexDb?: boolean;
+  /** Write the feature tables. Defaults to true, false when hosted. */
+  writeFeatureTables?: boolean;
   /** Caps on what a run reads. Defaults to none, or HOSTED_LIMITS when hosted. */
   limits?: IndexLimits;
   /** Snapshots kept per project. Defaults to the core default, or 1 when hosted. */
@@ -158,7 +158,7 @@ export async function buildServer(opts: ServerOptions = {}): Promise<InsightServ
   const adminToken = opts.adminToken ?? (process.env.ADMIN_TOKEN || undefined);
   const indexing: IndexingOptions = {
     projectPlugins: opts.projectPlugins ?? !hosted,
-    writeIndexDb: opts.writeIndexDb ?? !hosted,
+    writeFeatureTables: opts.writeFeatureTables ?? !hosted,
     limits: opts.limits ?? (hosted ? HOSTED_LIMITS : undefined),
     keepSnapshots: opts.keepSnapshots ?? (hosted ? 1 : KEEP_SNAPSHOTS),
     allowBuildTools: !hosted,

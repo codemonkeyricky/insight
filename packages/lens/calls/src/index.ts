@@ -40,6 +40,7 @@ export const lensCalls: Lens = {
   id: "lens-calls",
   title: "Call reachability",
   requires: ["structure", "calls"],
+  optional: ["concurrency", "packaging"],
 
   async run(view, ctx): Promise<LensResult> {
     const config = (ctx.config ?? {}) as CallsConfig;
