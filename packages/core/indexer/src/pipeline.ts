@@ -398,6 +398,7 @@ export async function runIndex(opts: IndexOptions): Promise<IndexReport> {
     shards,
     resolvers: plugins.resolvers.map((r) => ({ id: r.manifest.id, resolver: r.resolver, fallback: r.fallback })),
     narrowByBuildGraph: opts.narrowByBuildGraph,
+    registry: plugins.registry,
   });
   if (linked.narrowed > 0) say(`linker: narrowed ${linked.narrowed} calls by build graph`);
   const text = serializeDocument(linked.doc);
