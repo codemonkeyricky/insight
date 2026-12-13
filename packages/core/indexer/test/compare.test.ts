@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   checklist,
+  commitRoot,
+  commitStateDir,
   compareCommits,
   InputError,
   isGitCheckout,
@@ -107,5 +109,41 @@ describe("compare commits", () => {
     );
     expect(items[0]).toMatchObject({ status: "dismissed", note: "accepted for the audit thread: reconcile runs only at shutdown" });
     expect(added.key).toBe(`lens-lock-order#${CYCLE}`);
+  });
+});
+
+describe("state committed in the analysed commit", () => {
+  const dir = join(here, "..", ".insight-test", `committed-state-${process.pid}`);
+  const repo = join(dir, "repo");
+  const stateDir = join(dir, "state");
+  const planted = '{"planted":true}\n';
+  let sha = "";
+
+  beforeAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(join(repo, ".insight"), { recursive: true });
+    writeFileSync(join(repo, "a.ts"), "export function f() { return 1; }\n");
+    writeFileSync(join(repo, ".insight", "state.json"), planted);
+    const gitRepo = (args: string[]) =>
+      execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args], {
+        cwd: repo,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      }).trim();
+    gitRepo(["init", "-q", "-b", "main"]);
+    // .insight/ is gitignored, so the planted state has to be added with -f.
+    gitRepo(["add", "-f", "a.ts", ".insight/state.json"]);
+    gitRepo(["commit", "-q", "-m", "commit with planted state"]);
+    sha = gitRepo(["rev-parse", "HEAD"]);
+  });
+
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("neither reads nor overwrites the .insight folder inside the unpacked commit", async () => {
+    await compareCommits(repo, "HEAD", "HEAD", { builtinRoot: repoRoot, userPluginDir: join(dir, "no-user-plugins"), stateDir });
+    expect(readFileSync(join(commitRoot(repo, sha, stateDir), ".insight", "state.json"), "utf8")).toBe(planted);
+    expect(existsSync(join(commitStateDir(repo, sha, stateDir), "state.json"))).toBe(true);
   });
 });
