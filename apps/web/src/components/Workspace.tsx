@@ -6,6 +6,7 @@ import { hrefView, redirectFor } from "../router";
 import { StatusBadge } from "../pages/Projects";
 import { useIndexProgress } from "../useIndexProgress";
 import { FirstIndex, IndexStrip } from "./IndexStrip";
+import { NotAnalysedNote } from "./NotAnalysedNote";
 import { HostedReindex } from "./HostedReindex";
 import { scopeKind } from "../scopeKind";
 import { CodePane } from "./sheet/CodePane";
@@ -285,6 +286,7 @@ export function Workspace({ id, tab, scope, line, fn, trace, base, head, finding
           ) : (
             <IndexStrip id={id} project={p} snapshot={overview.snapshot} run={run} onRequested={() => void load()} />
           )}
+          <NotAnalysedNote lenses={overview.lenses} />
           {noSnapshot ? (
             <FirstIndex name={p.name} run={run} running={run.running || p.status === "indexing"} />
           ) : content === "symbols" ? (
