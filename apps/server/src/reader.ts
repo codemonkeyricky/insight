@@ -3,6 +3,7 @@ import {
   loadPlugins,
   loadState,
   normalizeScope,
+  notAnalysedOf,
   projectPaths,
   readAnalysis,
   readJsonFile,
@@ -211,6 +212,7 @@ function lensSummaries(paths: ProjectPaths, snapshot: string | undefined) {
     reused: r.reused,
     findings: r.result?.findings.length ?? 0,
     metrics: r.result?.metrics ?? {},
+    ...(notAnalysedOf(r.coverage).length > 0 ? { notAnalysed: notAnalysedOf(r.coverage) } : {}),
   }));
 }
 
