@@ -1,0 +1,507 @@
+{
+  "benchmark": {
+    "lens-calls": {
+      "status": "ok",
+      "findings": 370,
+      "metrics": {
+        "functions": 1067,
+        "entries": 505,
+        "reachable": 697,
+        "unreachable": 370,
+        "unresolvedCalls": 0,
+        "recursiveGroups": 21
+      },
+      "resultHash": "1ae3a0f6e0f95e0b784d7df0b7b94e2c5a6aebfbc93a558c84b703094899f404"
+    },
+    "lens-concurrency-map": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "asyncFunctions": 0,
+        "awaits": 0,
+        "spawns": 6,
+        "channelOps": 0,
+        "asyncWithoutAwait": 0
+      },
+      "resultHash": "47ad363c0ae07a64a57672ca76d20540fb1bd8eadb33a586db384c0b4165da99"
+    },
+    "lens-dependencies": {
+      "status": "ok",
+      "findings": 1,
+      "metrics": {
+        "modules": 115,
+        "externalModules": 0,
+        "importPairs": 436,
+        "callPairs": 210,
+        "cycles": 0,
+        "unresolvedImports": 433,
+        "ruleViolations": 0,
+        "undeclaredDependencies": 0,
+        "unusedDependencies": 1,
+        "visibilityViolations": 0
+      },
+      "resultHash": "45a3b7d58e49247b6f319a20f23889ccd199678bf9ac8594b27c58899121fc6b"
+    },
+    "lens-effects": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "effectSites": 45,
+        "functionsWithEffects": 22,
+        "entries": 504,
+        "entriesWithEffects": 130,
+        "forbidViolations": 0,
+        "unknownEffects": 0
+      },
+      "resultHash": "3e8a57c0425ea992ca0727531c6e01f502f31a5e67d2cd55b61cab7f1cf552e8"
+    },
+    "lens-execution": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "processes": 2,
+        "threads": 6,
+        "coroutines": 0,
+        "awaits": 0,
+        "spawnSites": 6
+      },
+      "resultHash": "356fb67246a7ad286a46fd1897fb0aeceb1b8c18a4d7e668d1b50ebeffc0a56f"
+    },
+    "lens-flow-complexity": {
+      "status": "ok",
+      "findings": 15,
+      "metrics": {
+        "functions": 1067,
+        "maxComplexity": 24,
+        "overThreshold": 15,
+        "threshold": 10
+      },
+      "resultHash": "08dab5f0c773120910d984b73faf732ea171bf536f869be98f55314867c579fc"
+    },
+    "lens-ir-schema": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-lock-order": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "locks": 4,
+        "orderEdges": 0,
+        "cycles": 0,
+        "unknownLocks": 0
+      },
+      "resultHash": "f95e9753df68037802dd42e26d97d66021c2eda21e4b13db80a97ae1c320ddc9"
+    },
+    "lens-states": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "holders": 21,
+        "machines": 2,
+        "states": 16,
+        "transitions": 5,
+        "exact": 0,
+        "inferred": 0,
+        "heuristic": 5,
+        "unguardedWrites": 3,
+        "dynamicWrites": 18,
+        "holdersSkipped": 19,
+        "testsWithoutArm": 2,
+        "staleWrites": 0
+      },
+      "resultHash": "2437bc4628033062fb721ae839aebda86d9a877d8fe5ef954cf2bb3208ef06e1"
+    },
+    "lens-type-hierarchy": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "types": 145,
+        "extends": 45,
+        "implements": 0,
+        "overrides": 0,
+        "external": 15,
+        "maxDepth": 1
+      },
+      "resultHash": "210fbbee340521f2f9922863a05a0a071a7c07085fe65d954286e9889d5245a1"
+    }
+  },
+  "lock-order-fixture": {
+    "lens-calls": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "functions": 4,
+        "entries": 4,
+        "reachable": 4,
+        "unreachable": 0,
+        "unresolvedCalls": 0,
+        "recursiveGroups": 0
+      },
+      "resultHash": "b681947c1de7144d4196bf957feb81f3b99552782a2c3d8a4a71a4bc53c27bca"
+    },
+    "lens-concurrency-map": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "asyncFunctions": 0,
+        "awaits": 0,
+        "spawns": 2,
+        "channelOps": 0,
+        "asyncWithoutAwait": 0
+      },
+      "resultHash": "052369d9023efd1673b0ecda211f6f78ae644cc7a27fc21999a2f784f4f9d7f4"
+    },
+    "lens-dependencies": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "modules": 0,
+        "externalModules": 0,
+        "importPairs": 0,
+        "callPairs": 0,
+        "cycles": 0,
+        "unresolvedImports": 2,
+        "ruleViolations": 0
+      },
+      "resultHash": "f6a350f440419f15bb406b33ad47d0c59eb835b303566b88334f1c3d883f9421"
+    },
+    "lens-effects": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-execution": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "processes": 1,
+        "threads": 3,
+        "coroutines": 0,
+        "awaits": 0,
+        "spawnSites": 2
+      },
+      "resultHash": "98059deaa28c2aad0423619fcc06895c6e601d6142774a32bd4079990a4ce01d"
+    },
+    "lens-flow-complexity": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-ir-schema": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-lock-order": {
+      "status": "ok",
+      "findings": 1,
+      "metrics": {
+        "locks": 2,
+        "orderEdges": 2,
+        "cycles": 1,
+        "unknownLocks": 0
+      },
+      "resultHash": "e0a280566c33ae66ff6b42b9fc503cfc4083d2b679da5fbf38ffa09949027bca"
+    },
+    "lens-states": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-type-hierarchy": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "types": 0,
+        "extends": 0,
+        "implements": 0,
+        "overrides": 0,
+        "external": 0,
+        "maxDepth": 0
+      },
+      "resultHash": "2255fe15b8d8791422bcf9d1bb6e2aa7a833e97218733d324be58fff1f180380"
+    }
+  },
+  "tiers-app": {
+    "lens-calls": {
+      "status": "ok",
+      "findings": 1,
+      "metrics": {
+        "functions": 21,
+        "entries": 11,
+        "reachable": 20,
+        "unreachable": 1,
+        "unresolvedCalls": 0,
+        "recursiveGroups": 0
+      },
+      "resultHash": "97c6dc39254a2ed881a0548bd2b6ad48014abdaeb1bdbee851245a136a83e289"
+    },
+    "lens-concurrency-map": {
+      "status": "ok",
+      "findings": 2,
+      "metrics": {
+        "asyncFunctions": 11,
+        "awaits": 10,
+        "spawns": 0,
+        "channelOps": 0,
+        "asyncWithoutAwait": 2
+      },
+      "resultHash": "40282505f0ba68576a2aeac4dfc35d933929745514f4f6dc6a53f953e38b2701"
+    },
+    "lens-dependencies": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "modules": 3,
+        "externalModules": 0,
+        "importPairs": 2,
+        "callPairs": 2,
+        "cycles": 0,
+        "unresolvedImports": 5,
+        "ruleViolations": 0
+      },
+      "resultHash": "4f8a686c7e6f114681e9f04c141824344ee88d058e3b4cc49c5d588aff578f7f"
+    },
+    "lens-effects": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "effectSites": 24,
+        "functionsWithEffects": 13,
+        "entries": 8,
+        "entriesWithEffects": 8,
+        "forbidViolations": 0,
+        "unknownEffects": 0
+      },
+      "resultHash": "3a56125072c3c935123843bd0518e37b9fc28264636fd4dc73720eb9d7b53cc8"
+    },
+    "lens-execution": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "functions": 21,
+        "coroutines": 11,
+        "awaits": 9
+      },
+      "resultHash": "e8846a101d7d4e868fc79a5d76f44bdbfba0bef52b1f4d2e752621fd811f6d66"
+    },
+    "lens-flow-complexity": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "functions": 21,
+        "maxComplexity": 3,
+        "overThreshold": 0,
+        "threshold": 10
+      },
+      "resultHash": "e4d050549f3240d4c8e1e4eac729c4259d4443536fdfb68157329b9eb355eed4"
+    },
+    "lens-ir-schema": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-lock-order": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-states": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-type-hierarchy": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "types": 0,
+        "extends": 0,
+        "implements": 0,
+        "overrides": 0,
+        "external": 0,
+        "maxDepth": 0
+      },
+      "resultHash": "2255fe15b8d8791422bcf9d1bb6e2aa7a833e97218733d324be58fff1f180380"
+    }
+  },
+  "cmake-sample": {
+    "lens-calls": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-concurrency-map": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-dependencies": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "modules": 4,
+        "externalModules": 0,
+        "importPairs": 3,
+        "callPairs": 0,
+        "cycles": 0,
+        "unresolvedImports": 0,
+        "ruleViolations": 0,
+        "undeclaredDependencies": 0,
+        "unusedDependencies": 0,
+        "visibilityViolations": 0
+      },
+      "resultHash": "ad6a93e0a76bbff7358e46e93045be1da9a41902407b082abe89d11d75486e33"
+    },
+    "lens-effects": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-execution": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-flow-complexity": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-ir-schema": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-lock-order": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-states": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-type-hierarchy": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "types": 0,
+        "extends": 0,
+        "implements": 0,
+        "overrides": 0,
+        "external": 0,
+        "maxDepth": 0
+      },
+      "resultHash": "2255fe15b8d8791422bcf9d1bb6e2aa7a833e97218733d324be58fff1f180380"
+    }
+  },
+  "mixed-hierarchy": {
+    "lens-calls": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "functions": 8,
+        "entries": 8,
+        "reachable": 8,
+        "unreachable": 0,
+        "unresolvedCalls": 0,
+        "recursiveGroups": 0
+      },
+      "resultHash": "634fecf249228ea08cf2871287966a001ae2c34adac68f2d4fc083587a6a851e"
+    },
+    "lens-concurrency-map": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-dependencies": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "modules": 2,
+        "externalModules": 0,
+        "importPairs": 1,
+        "callPairs": 0,
+        "cycles": 0,
+        "unresolvedImports": 0,
+        "ruleViolations": 0
+      },
+      "resultHash": "5c6f6be9a1c9d2511fd347e548c234cf851f07117842e84f3e8680b7792e2ff4"
+    },
+    "lens-effects": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-execution": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-flow-complexity": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "functions": 8,
+        "maxComplexity": 1,
+        "overThreshold": 0,
+        "threshold": 10
+      },
+      "resultHash": "37a5862444e2228282838ef41220cae254f759b37df321defb9150d64bcf8622"
+    },
+    "lens-ir-schema": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-lock-order": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-states": {
+      "status": "unavailable",
+      "findings": 0,
+      "metrics": {},
+      "resultHash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "lens-type-hierarchy": {
+      "status": "ok",
+      "findings": 0,
+      "metrics": {
+        "types": 9,
+        "extends": 5,
+        "implements": 1,
+        "overrides": 1,
+        "external": 2,
+        "maxDepth": 2
+      },
+      "resultHash": "544208b2ebb73e430d203292efa1ba7a207d48a0668864dc148268ed93b1535e"
+    }
+  }
+}
