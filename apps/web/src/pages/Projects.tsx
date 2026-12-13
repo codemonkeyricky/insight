@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, IS_DEMO, NO_SERVER, type Project } from "../api";
 import { IndexProgress } from "../components/IndexProgress";
+import { NotAnalysedNote } from "../components/NotAnalysedNote";
 import { hrefProject } from "../router";
 import { projectFindingsTotal } from "../projectFindings";
 
@@ -52,6 +53,7 @@ export function ProjectsPage() {
                 </span>
               )}
             </div>
+            {p.last && <NotAnalysedNote lenses={p.last.lenses} />}
             {p.status === "indexing" && <IndexProgress progress={p.progress} compact />}
             {p.error && <div className="error small">{p.error}</div>}
           </li>

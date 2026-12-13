@@ -92,13 +92,14 @@ export function lastRunOf(input: Pick<FinishedIndex, "report" | "gitCommit" | "d
     reused: report.reused,
     coverage: report.coverage,
     problems: report.problems,
-    lenses: report.lenses.map(({ id, title, status, reason, reused, findings }) => ({
+    lenses: report.lenses.map(({ id, title, status, reason, reused, findings, notAnalysed }) => ({
       id,
       title,
       status,
       ...(reason !== undefined ? { reason } : {}),
       reused,
       findings,
+      ...(notAnalysed !== undefined ? { notAnalysed } : {}),
     })),
   };
 }

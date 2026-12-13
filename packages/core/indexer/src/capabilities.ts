@@ -42,3 +42,52 @@ export function coverageFor(
   }
   return rows;
 }
+
+/** A feature a lens needs or uses that a frontend has but does not extract, or a required facet a code frontend does not analyse. */
+export interface NotAnalysed {
+  feature: string;
+  frontend: string;
+}
+
+/**
+ * The required facets a code frontend does not analyse, for a lens that ran. A code frontend has files and provides
+ * "calls" (build and manifest frontends are not code). A facet X is a gap for code frontend F only when F does not
+ * provide X AND at least one other code frontend with files in the same project provides X. Facets provided only by
+ * non-code frontends (for example x-schema) are never gaps. Only `requires` counts, never `optional`.
+ * Each gap reads "<facet> not analysed" for that frontend.
+ */
+export function requiredFacetGaps(requires: readonly string[], frontends: readonly CoverageFrontend[]): NotAnalysed[] {
+  const code = frontends.filter((fe) => fe.files.length > 0 && fe.provides.includes("calls"));
+  const out: NotAnalysed[] = [];
+  for (const fe of code) {
+    for (const facet of requires) {
+      if (fe.provides.includes(facet)) continue;
+      if (code.some((other) => other.provides.includes(facet))) {
+        out.push({ feature: `${facet} not analysed`, frontend: fe.id });
+      }
+    }
+  }
+  return sortNotAnalysed(out);
+}
+
+/**
+ * The features a lens needs or uses that a frontend has but does not extract (level "none"), merged with the
+ * required-facet gaps of the lens: never a clean result (design §4.2). Duplicates are removed and the list is sorted.
+ */
+export function notAnalysedOf(
+  coverage: readonly LensCoverage[] | undefined,
+  facetGaps: readonly NotAnalysed[] = [],
+): NotAnalysed[] {
+  const seen = new Map<string, NotAnalysed>();
+  for (const c of coverage ?? []) {
+    if (c.level === "none") seen.set(`${c.feature}\0${c.frontend}`, { feature: c.feature, frontend: c.frontend });
+  }
+  for (const g of facetGaps) seen.set(`${g.feature}\0${g.frontend}`, { feature: g.feature, frontend: g.frontend });
+  return sortNotAnalysed([...seen.values()]);
+}
+
+function sortNotAnalysed(rows: NotAnalysed[]): NotAnalysed[] {
+  const seen = new Map<string, NotAnalysed>();
+  for (const r of rows) seen.set(`${r.feature}\0${r.frontend}`, r);
+  return [...seen.values()].sort((a, b) => a.feature.localeCompare(b.feature) || a.frontend.localeCompare(b.frontend));
+}
