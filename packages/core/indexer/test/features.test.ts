@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { IRDocument, IRFinding, IRNode } from "@insight/ir";
 import { createCoreRegistry } from "@insight/ir/node";
+import type { Lens } from "@insight/sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { declaredTables, runAnalysis } from "../src/analyze.js";
+import type { LoadedLens } from "../src/loader.js";
+import type { PluginManifest } from "../src/manifest.js";
 import { buildTables, tablesToDoc, tableIdOf, type FeatureTable } from "../src/features/tables.js";
 import { pruneFeatures, readFeatureManifest, readTable, writeFeatures } from "../src/features/filestore.js";
 
@@ -43,6 +47,56 @@ function byId(tables: readonly FeatureTable[]): Map<string, FeatureTable> {
   return new Map(tables.map((table) => [table.id, table]));
 }
 
+// sync.lock-acquire has one row with the registered facet and one with another facet, so its root is split.
+// x-ghost is unregistered and is used as both a node and an edge, so its root is split by role.
+function splitDoc(): IRDocument {
+  return {
+    nodes: [
+      node("a.ts#f/lock/1", "sync.lock-acquire", "sync", 1, { lock: "a", mode: "exclusive" }),
+      node("a.ts#f/lock/2", "sync.lock-acquire", "data", 2, { lock: "b", mode: "shared" }),
+      node("a.ts#f/ghost/3", "x-ghost", "sync", 3),
+    ],
+    edges: [
+      {
+        from: "a.ts#f/ghost/3",
+        to: "a.ts#f/lock/1",
+        facet: "sync",
+        kind: "x-ghost",
+        span: { file: "src/a.ts", start: [3, 0], end: [3, 8] },
+        provenance,
+      },
+    ],
+    findings: [finding("held too long", 4)],
+  };
+}
+
+/** A lens that needs the sync.lock-acquire root and lists the ids of its rows, sorted. */
+function locksLens(): Lens {
+  return {
+    id: "locks",
+    title: "Locks",
+    requires: [],
+    needs: ["sync.lock-acquire"],
+    async run(view) {
+      const ids = view
+        .nodes({ kind: "sync.lock-acquire" })
+        .map((n) => n.id)
+        .sort();
+      return {
+        findings: ids.map((id) => ({
+          severity: "info" as const,
+          message: id,
+          span: { file: "src/a.ts", start: [1, 0] as [number, number], end: [1, 4] as [number, number] },
+          lens: "locks",
+          id: "",
+        })),
+        views: [],
+        metrics: { rows: ids.length },
+      };
+    },
+  };
+}
+
 describe("feature tables", () => {
   let dir: string;
 
@@ -78,6 +132,58 @@ describe("feature tables", () => {
     expect(after.get("sync.lock-acquire")?.hash).not.toBe(before.get("sync.lock-acquire")?.hash);
     expect(after.get("sync.semaphore")?.hash).toBe(before.get("sync.semaphore")?.hash);
     expect(after.get("finding")?.hash).toBe(before.get("finding")?.hash);
+  });
+
+  it("splits a root whose rows disagree on facet or role, drops no row, and never throws", () => {
+    const doc = splitDoc();
+    let tables: FeatureTable[] = [];
+    expect(() => {
+      tables = buildTables(doc, registry);
+    }).not.toThrow();
+
+    const ids = tables.map((table) => table.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toEqual([
+      "finding",
+      "sync.lock-acquire~node~data",
+      "sync.lock-acquire~node~sync",
+      "x-ghost~edge~sync",
+      "x-ghost~node~sync",
+    ]);
+
+    const back = tablesToDoc(tables);
+    expect(back.nodes.map((n) => n.id).sort()).toEqual(doc.nodes.map((n) => n.id).sort());
+    expect(back.edges).toEqual(doc.edges);
+    expect(back.findings).toEqual(doc.findings);
+  });
+
+  it("selects every split table of a root for a lens that needs that root", () => {
+    const tables = buildTables(splitDoc(), registry);
+    const selected = declaredTables(locksLens(), tables).map((table) => table.id);
+    expect(selected).toEqual(["sync.lock-acquire~node~data", "sync.lock-acquire~node~sync"]);
+  });
+
+  it("gives a needs lens the same view with the table view as with the legacy view, mismatched facet included", async () => {
+    const loaded: LoadedLens = {
+      manifest: { id: "locks", version: "1.0.0", irVersion: "1" } as PluginManifest,
+      dir: ".",
+      lens: locksLens(),
+    };
+    const input = {
+      doc: splitDoc(),
+      registry,
+      root: { path: dir, name: "fixture", allowBuildTools: false },
+      snapshot: "snap-1",
+      lenses: [loaded],
+      configs: {},
+    };
+    const tables = await runAnalysis({ ...input, view: "tables" });
+    const legacy = await runAnalysis({ ...input, view: "legacy" });
+
+    expect(legacy.lenses[0]?.status).toBe("ok");
+    expect(tables.lenses[0]?.status).toBe("ok");
+    expect(tables.lenses[0]?.result).toEqual(legacy.lenses[0]?.result);
+    expect(tables.lenses[0]?.result?.metrics).toEqual({ rows: 2 });
   });
 
   it("round-trips a written snapshot through the file store", () => {

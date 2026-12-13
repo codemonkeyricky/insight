@@ -9,7 +9,10 @@ export type FeatureOn = "node" | "edge" | "finding";
 export const FINDING_TABLE = "finding";
 
 export interface FeatureTable {
-  /** The last ancestor of the row's kind (its root), or the kind itself; FINDING_TABLE for findings. */
+  /**
+   * The last ancestor of the row's kind (its root), or the kind itself; FINDING_TABLE for findings. A root whose
+   * rows disagree on facet or node/edge role is split: its id is `<root>~<on>~<facet>`. See buildTables.
+   */
   id: string;
   /** Facet shared by every row in the table. Findings use FINDING_TABLE. */
   facet: string;
@@ -26,6 +29,18 @@ export interface FeatureTable {
 export function tableIdOf(kind: string, registry: KindRegistry): string {
   const ancestors = registry.ancestors(kind);
   return ancestors[ancestors.length - 1] ?? kind;
+}
+
+/** Separates the root kind from `on` and the facet in a split table id. Kind names never contain it. */
+const SPLIT_SEPARATOR = "~";
+
+/**
+ * The root kind a table id names. A split id (`<root>~<on>~<facet>`) gives its root; any other id is returned
+ * as it is. Use it to compare a table with a kind (needs and uses name root kinds).
+ */
+export function rootOfTableId(id: string): string {
+  const at = id.indexOf(SPLIT_SEPARATOR);
+  return at === -1 ? id : id.slice(0, at);
 }
 
 /** The table file text: canonicalJson of each row, joined by "\n". */
@@ -45,36 +60,42 @@ function columnsOf(rows: readonly FeatureRow[]): string[] {
   return [...columns].sort(compareStrings);
 }
 
-/** Partitions a document into tables, sorted by id. Rows keep their document order inside each table. */
+/**
+ * Partitions a document into tables, sorted by id. Rows keep their document order inside each table.
+ *
+ * Rows are grouped by (root kind, on, facet). A root with one group keeps the root kind as its id, so a valid
+ * document gets the same ids and hashes as before. A root whose rows disagree on facet or on node/edge role
+ * (a plugin emitting a wrong facet, or one unregistered kind used as both node and edge) gets one table per
+ * group, with id `<root>~<on>~<facet>`. Nothing is dropped and this never throws: validateIR reports the mix.
+ */
 export function buildTables(doc: IRDocument, registry: KindRegistry): FeatureTable[] {
-  const groups = new Map<string, { on: FeatureOn; facet: string; rows: FeatureRow[] }>();
-  const add = (id: string, on: FeatureOn, facet: string, row: FeatureRow): void => {
-    const group = groups.get(id);
-    if (group === undefined) {
-      groups.set(id, { on, facet, rows: [row] });
-      return;
-    }
-    if (group.on !== on || group.facet !== facet) {
-      throw new Error(`feature table "${id}" mixes ${group.on}/${group.facet} rows with ${on}/${facet} rows`);
-    }
-    group.rows.push(row);
+  const groups = new Map<string, { root: string; on: FeatureOn; facet: string; rows: FeatureRow[] }>();
+  const add = (root: string, on: FeatureOn, facet: string, row: FeatureRow): void => {
+    const key = JSON.stringify([root, on, facet]);
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, { root, on, facet, rows: [row] });
+    else group.rows.push(row);
   };
   for (const node of doc.nodes) add(tableIdOf(node.kind, registry), "node", node.facet, node);
   for (const edge of doc.edges) add(tableIdOf(edge.kind, registry), "edge", edge.facet, edge);
   for (const finding of doc.findings) add(FINDING_TABLE, "finding", FINDING_TABLE, finding);
 
-  return [...groups.keys()].sort(compareStrings).map((id): FeatureTable => {
-    const group = groups.get(id)!;
-    const text = tableText(group.rows);
+  const groupsPerRoot = new Map<string, number>();
+  for (const group of groups.values()) groupsPerRoot.set(group.root, (groupsPerRoot.get(group.root) ?? 0) + 1);
+
+  const tables = [...groups.values()].map((group): FeatureTable => {
+    const id =
+      groupsPerRoot.get(group.root) === 1 ? group.root : `${group.root}${SPLIT_SEPARATOR}${group.on}${SPLIT_SEPARATOR}${group.facet}`;
     return {
       id,
       facet: group.facet,
       on: group.on,
       rows: group.rows,
-      hash: sha256(text),
+      hash: sha256(tableText(group.rows)),
       columns: columnsOf(group.rows),
     };
   });
+  return tables.sort((a, b) => compareStrings(a.id, b.id));
 }
 
 /**

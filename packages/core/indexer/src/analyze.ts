@@ -13,7 +13,7 @@ import type { LoadedLens } from "./loader.js";
 import { canonicalJson, readJsonFile, sha256, writeFileAtomic } from "./util.js";
 import type { ProjectPaths } from "./paths.js";
 import { coverageFor, type CoverageFrontend } from "./capabilities.js";
-import { buildTables, tableIdOf, tablesToDoc, type FeatureTable } from "./features/tables.js";
+import { buildTables, rootOfTableId, tableIdOf, tablesToDoc, type FeatureTable } from "./features/tables.js";
 
 export const ANALYSIS_SCHEMA = 1;
 
@@ -202,8 +202,9 @@ function presentFacets(tables: readonly FeatureTable[]): Set<string> {
 export function declaredTables(lens: Lens, tables: readonly FeatureTable[]): FeatureTable[] {
   const selectable = tables.filter((t) => t.on !== "finding");
   if (lens.needs !== undefined) {
-    const ids = new Set([...lens.needs, ...(lens.uses ?? [])]);
-    return selectable.filter((t) => ids.has(t.id));
+    // needs and uses name root kinds. A root split into several tables selects all of them.
+    const roots = new Set([...lens.needs, ...(lens.uses ?? [])]);
+    return selectable.filter((t) => roots.has(rootOfTableId(t.id)));
   }
   const facets = new Set([...lens.requires, ...(lens.optional ?? [])]);
   return selectable.filter((t) => facets.has(t.facet));
