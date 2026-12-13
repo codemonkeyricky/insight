@@ -35,6 +35,7 @@
     "@insight/frontend-cmake": "workspace:*",
     "@insight/frontend-cpp": "workspace:*",
     "@insight/frontend-jsonschema": "workspace:*",
+    "@insight/frontend-python": "workspace:*",
     "@insight/frontend-systemverilog": "workspace:*",
     "@insight/frontend-typescript": "workspace:*",
     "@insight/lens-calls": "workspace:*",

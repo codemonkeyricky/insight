@@ -45,6 +45,9 @@ importers:
       '@insight/frontend-jsonschema':
         specifier: workspace:*
         version: link:../../packages/frontend/jsonschema
+      '@insight/frontend-python':
+        specifier: workspace:*
+        version: link:../../packages/frontend/python
       '@insight/frontend-systemverilog':
         specifier: workspace:*
         version: link:../../packages/frontend/systemverilog
@@ -105,6 +108,9 @@ importers:
       tree-sitter-cpp:
         specifier: 0.23.4
         version: 0.23.4
+      tree-sitter-python:
+        specifier: 0.23.6
+        version: 0.23.6
       tree-sitter-systemverilog:
         specifier: 0.4.1
         version: 0.4.1
@@ -169,6 +175,9 @@ importers:
       '@insight/frontend-jsonschema':
         specifier: workspace:*
         version: link:../../packages/frontend/jsonschema
+      '@insight/frontend-python':
+        specifier: workspace:*
+        version: link:../../packages/frontend/python
       '@insight/frontend-systemverilog':
         specifier: workspace:*
         version: link:../../packages/frontend/systemverilog
@@ -382,6 +391,16 @@ importers:
         specifier: workspace:*
         version: link:../sdk
 
+  packages/core/query:
+    dependencies:
+      web-tree-sitter:
+        specifier: 0.27.2
+        version: 0.27.2
+    devDependencies:
+      tree-sitter-python:
+        specifier: 0.23.6
+        version: 0.23.6
+
   packages/core/sdk:
     dependencies:
       '@insight/ir':
@@ -426,6 +445,24 @@ importers:
       '@insight/sdk':
         specifier: workspace:*
         version: link:../../core/sdk
+
+  packages/frontend/python:
+    dependencies:
+      '@insight/ir':
+        specifier: workspace:*
+        version: link:../../core/ir
+      '@insight/query':
+        specifier: workspace:*
+        version: link:../../core/query
+      '@insight/sdk':
+        specifier: workspace:*
+        version: link:../../core/sdk
+      tree-sitter-python:
+        specifier: 0.23.6
+        version: 0.23.6
+      web-tree-sitter:
+        specifier: 0.27.2
+        version: 0.27.2
 
   packages/frontend/systemverilog:
     dependencies:
@@ -1681,6 +1718,14 @@ packages:
       tree-sitter:
         optional: true
 
+  tree-sitter-python@0.23.6:
+    resolution: {integrity: sha512-yIM9z0oxKIxT7bAtPOhgoVl6gTXlmlIhue7liFT4oBPF/lha7Ha4dQBS82Av6hMMRZoVnFJI8M6mL+SwWoLD3A==}
+    peerDependencies:
+      tree-sitter: ^0.22.1
+    peerDependenciesMeta:
+      tree-sitter:
+        optional: true
+
   tree-sitter-systemverilog@0.4.1:
     resolution: {integrity: sha512-JDRaC9mKBRT+qNWTYA4ydIYAIFWcJ23ONpD6ugZpCIKY7NZzEowl72ZsKoo0Nk8gS/U+CtVks5X97endIwnJRw==}
     peerDependencies:
@@ -2841,6 +2886,11 @@ snapshots:
       node-addon-api: 8.9.2
       node-gyp-build: 4.8.4
       tree-sitter-c: 0.23.6
+
+  tree-sitter-python@0.23.6:
+    dependencies:
+      node-addon-api: 8.9.2
+      node-gyp-build: 4.8.4
 
   tree-sitter-systemverilog@0.4.1:
     dependencies:

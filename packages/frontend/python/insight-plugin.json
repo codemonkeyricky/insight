@@ -1,0 +1,20 @@
+{
+  "id": "frontend-python",
+  "version": "0.1.0",
+  "description": "Python via tree-sitter queries (syntactic): classes, bases, protocols, overrides, imports, calls.",
+  "irVersion": "^1.0",
+  "detect": ["**/*.py"],
+  "files": ["**/*.py"],
+  "inputs": ["**/*.py"],
+  "provides": ["calls", "packaging", "structure"],
+  "capabilities": {
+    "structure.extends": { "level": "full" },
+    "structure.overrides": { "level": "full" },
+    "packaging.import": { "level": "full" },
+    "structure.implements": { "level": "partial", "note": "only explicit subclasses of a Protocol; structural matches need an enricher" },
+    "calls.call": { "level": "partial", "note": "calls through attributes of values other than self, cls, super() or an imported module stay unresolved" }
+  },
+  "roles": {
+    "frontend": "dist/index.js"
+  }
+}
