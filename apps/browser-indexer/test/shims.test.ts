@@ -214,6 +214,16 @@ describe("fs (in memory) against node:fs", () => {
     expect(codeOf(() => fs.rmSync("/w/missing", { force: true }))).toBeUndefined();
   });
 
+  it("utimesSync sets mtime as node:fs does for a Date and for seconds, and throws ENOENT for a missing path", () => {
+    const when = new Date("2020-01-02T03:04:05Z");
+    fs.utimesSync("/w/a.txt", when, when);
+    realFs.utimesSync(realPath.join(tmp, "w/a.txt"), when, when);
+    expect(fs.statSync("/w/a.txt").mtimeMs).toBe(realFs.statSync(realPath.join(tmp, "w/a.txt")).mtimeMs);
+    fs.utimesSync("/w/dir", 1577934245, 1577934245);
+    expect(fs.statSync("/w/dir").mtimeMs).toBe(1577934245000);
+    expect(codeOf(() => fs.utimesSync("/w/missing", when, when))).toBe("ENOENT");
+  });
+
   it("realpathSync returns the path and throws for a missing one", () => {
     expect(fs.realpathSync("/w/./a.txt")).toBe("/w/a.txt");
     expect(codeOf(() => fs.realpathSync("/w/missing"))).toBe("ENOENT");
