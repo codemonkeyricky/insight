@@ -527,7 +527,7 @@ export async function runIndex(opts: IndexOptions): Promise<IndexReport> {
       ...(r.reason !== undefined ? { reason: r.reason } : {}),
       reused: r.reused,
       findings: r.result?.findings.length ?? 0,
-      ...(notAnalysedOf(r.coverage).length > 0 ? { notAnalysed: notAnalysedOf(r.coverage) } : {}),
+      ...(notAnalysedOf(r.coverage, r.facetGaps).length > 0 ? { notAnalysed: notAnalysedOf(r.coverage, r.facetGaps) } : {}),
     })),
   };
 }

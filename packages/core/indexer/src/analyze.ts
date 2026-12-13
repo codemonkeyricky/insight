@@ -12,7 +12,7 @@ import {
 import type { LoadedLens } from "./loader.js";
 import { canonicalJson, readJsonFile, sha256, writeFileAtomic } from "./util.js";
 import type { ProjectPaths } from "./paths.js";
-import { coverageFor, type CoverageFrontend } from "./capabilities.js";
+import { coverageFor, requiredFacetGaps, type CoverageFrontend, type NotAnalysed } from "./capabilities.js";
 import { buildTables, rootOfTableId, tableIdOf, tablesToDoc, type FeatureTable } from "./features/tables.js";
 
 export const ANALYSIS_SCHEMA = 1;
@@ -34,6 +34,8 @@ export interface LensRecord {
   inputsHash: string;
   /** How well each frontend covers the lens's needs and uses. Set for lenses that declare needs. */
   coverage?: LensCoverage[];
+  /** "<facet> not analysed" for each code frontend that lacks one of the lens's requires. Set for lenses that ran. */
+  facetGaps?: NotAnalysed[];
   result?: LensResult;
 }
 
@@ -128,6 +130,7 @@ export async function runAnalysis(input: AnalyzeInput): Promise<AnalysisFile> {
     input.onLens?.(i, ordered.length, lens.id);
     const config = input.configs[lens.id];
     const coverage = input.frontends === undefined ? undefined : coverageFor(lens, input.frontends);
+    const facetGaps = input.frontends === undefined ? undefined : requiredFacetGaps(lens.requires, input.frontends);
     let inputsHash: string;
     let declared: FeatureTable[] = [];
     if (legacy) {
@@ -160,7 +163,7 @@ export async function runAnalysis(input: AnalyzeInput): Promise<AnalysisFile> {
     }
     if (previousRecord?.status === "ok" && previousRecord.inputsHash === inputsHash && previousRecord.result) {
       results.set(lens.id, previousRecord.result);
-      records.push({ ...previousRecord, reused: true, coverage });
+      records.push({ ...previousRecord, reused: true, coverage, facetGaps });
       continue;
     }
     try {
@@ -173,7 +176,7 @@ export async function runAnalysis(input: AnalyzeInput): Promise<AnalysisFile> {
       });
       const result = normalize(lens.id, raw);
       results.set(lens.id, result);
-      records.push({ id: lens.id, title: lens.title, status: "ok", reused: false, inputsHash, result, coverage });
+      records.push({ id: lens.id, title: lens.title, status: "ok", reused: false, inputsHash, result, coverage, facetGaps });
     } catch (err) {
       records.push({
         id: lens.id,
@@ -183,6 +186,7 @@ export async function runAnalysis(input: AnalyzeInput): Promise<AnalysisFile> {
         reused: false,
         inputsHash,
         coverage,
+        facetGaps,
       });
     }
   }

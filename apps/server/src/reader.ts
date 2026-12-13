@@ -212,7 +212,7 @@ function lensSummaries(paths: ProjectPaths, snapshot: string | undefined) {
     reused: r.reused,
     findings: r.result?.findings.length ?? 0,
     metrics: r.result?.metrics ?? {},
-    ...(notAnalysedOf(r.coverage).length > 0 ? { notAnalysed: notAnalysedOf(r.coverage) } : {}),
+    ...(notAnalysedOf(r.coverage, r.facetGaps).length > 0 ? { notAnalysed: notAnalysedOf(r.coverage, r.facetGaps) } : {}),
   }));
 }
 
