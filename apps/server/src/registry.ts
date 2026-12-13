@@ -58,10 +58,13 @@ export function insightHome(env: NodeJS.ProcessEnv = process.env): string {
 /**
  * Where a project's generated state goes. A local folder that already has an index in its own `.insight` folder keeps
  * it there, so an existing project is not re-indexed from scratch. Every other project keeps its state under
- * `<home>/projects/<id>`, which leaves the user's folder clean.
+ * `<home>/projects/<id>`, which leaves the user's folder clean. An index is recognised by its `state.json` (written by
+ * every run) or by a legacy `index.sqlite`, so an upgraded folder keeps its state after the database is deleted.
  */
 export function chooseStateDir(home: string, id: string, source: ProjectSource, exists: (file: string) => boolean = existsSync): string {
-  if (source.kind === "path" && exists(join(source.path, STATE_DIR, "index.sqlite"))) return join(source.path, STATE_DIR);
+  if (source.kind === "path" && (exists(join(source.path, STATE_DIR, "state.json")) || exists(join(source.path, STATE_DIR, "index.sqlite")))) {
+    return join(source.path, STATE_DIR);
+  }
   return join(home, "projects", id);
 }
 
