@@ -33,4 +33,6 @@ export const resolver: Resolver = {
   },
 };
 
+export { typeResolver } from "./resolve-type.js";
+
 export default resolver;
