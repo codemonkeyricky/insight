@@ -6,13 +6,13 @@ import { hrefFile, hrefView, parseRoute, redirectFor } from "../src/router.js";
 const tabs = (tab: string, scope = "src") => layerLinks({ id: "p1", tab, scope });
 
 describe("the tab bar", () => {
-  it("is exactly Flow, Symbols, System, Pipeline and Packages, in that order", () => {
-    expect(tabs("flow").map((l) => l.title)).toEqual(["Flow", "Symbols", "System", "Pipeline", "Packages"]);
-    expect(tabs("flow").map((l) => l.id)).toEqual(["flow", "symbols", "system", "pipeline", "packages"]);
+  it("is exactly Flow, Symbols, System, Pipeline, Packages and Types, in that order", () => {
+    expect(tabs("flow").map((l) => l.title)).toEqual(["Flow", "Symbols", "System", "Pipeline", "Packages", "Types"]);
+    expect(tabs("flow").map((l) => l.id)).toEqual(["flow", "symbols", "system", "pipeline", "packages", "types"]);
   });
 
-  it("marks only the current tab, for each of the four", () => {
-    for (const t of ["flow", "symbols", "system", "pipeline", "packages"]) {
+  it("marks only the current tab, for each of the six", () => {
+    for (const t of ["flow", "symbols", "system", "pipeline", "packages", "types"]) {
       expect(tabs(t).filter((l) => l.current).map((l) => l.id)).toEqual([t]);
     }
   });
@@ -24,6 +24,7 @@ describe("the tab bar", () => {
       "#/projects/p1/view/system?scope=packages%2Fcore",
       "#/projects/p1/view/pipeline?scope=packages%2Fcore",
       "#/projects/p1/view/packages?scope=packages%2Fcore",
+      "#/projects/p1/view/types?scope=packages%2Fcore",
     ]);
   });
 
@@ -34,6 +35,7 @@ describe("the tab bar", () => {
     expect(contentOf("system")).toBe("system");
     expect(contentOf("pipeline")).toBe("pipeline");
     expect(contentOf("packages")).toBe("packages");
+    expect(contentOf("types")).toBe("types");
   });
 });
 

@@ -161,7 +161,7 @@ describe("hash router", () => {
   });
 
   it("does not redirect the five tabs or the project", () => {
-    for (const t of ["flow", "symbols", "system", "pipeline", "packages"]) {
+    for (const t of ["flow", "symbols", "system", "pipeline", "packages", "types"]) {
       expect(redirectFor(parseRoute(`#/projects/p1/view/${t}?scope=src`))).toBeUndefined();
     }
     expect(redirectFor(parseRoute("#/projects"))).toBeUndefined();
@@ -189,7 +189,13 @@ describe("hash router", () => {
   });
 
   it("lists the built-in tabs, and a route to any other tab redirects (see redirectFor)", () => {
-    expect([...BUILTIN_TABS]).toEqual(["flow", "symbols", "system", "pipeline", "packages"]);
+    expect([...BUILTIN_TABS]).toEqual(["flow", "symbols", "system", "pipeline", "packages", "types"]);
+  });
+
+  it("resolves the types route to the types tab, which is not redirected", () => {
+    expect(parseRoute("#/projects/p1/view/types")).toEqual({ name: "workspace", id: "p1", tab: "types", scope: "" });
+    expect(redirectFor(parseRoute("#/projects/p1/view/types"))).toBeUndefined();
+    expect(hrefView("p1", "types")).toBe("#/projects/p1/view/types");
   });
 
   it("parses the symbols tab as a view, with its scope and its chain, and writes the chain back", () => {
@@ -240,6 +246,7 @@ describe("the content of each tab", () => {
     expect(contentOf("system")).toBe("system");
     expect(contentOf("pipeline")).toBe("pipeline");
     expect(contentOf("packages")).toBe("packages");
+    expect(contentOf("types")).toBe("types");
   });
 
   it("drops the full flag of the retired overview page", () => {
