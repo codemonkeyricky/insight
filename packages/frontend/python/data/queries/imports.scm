@@ -1,0 +1,5 @@
+(import_statement name: (dotted_name) @ref.import @ref.import.module)
+(import_statement name: (aliased_import name: (dotted_name) @ref.import.module alias: (identifier) @ref.import.alias) @ref.import)
+(import_from_statement module_name: (_) @ref.from.module name: (dotted_name) @ref.from @ref.from.name)
+(import_from_statement module_name: (_) @ref.from.module name: (aliased_import name: (dotted_name) @ref.from.name alias: (identifier) @ref.from.alias) @ref.from)
+(import_from_statement module_name: (_) @ref.from.module (wildcard_import) @ref.from @ref.from.name)
