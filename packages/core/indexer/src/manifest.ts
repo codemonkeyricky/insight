@@ -10,6 +10,8 @@ export interface ResolverRole {
    * of the same scheme answered the reference.
    */
   fallback?: boolean;
+  /** Name of the named export to use from the entry module. When unset, the default export is used. */
+  export?: string;
 }
 
 export interface PluginManifest {
@@ -30,10 +32,12 @@ export interface PluginManifest {
   /** A lens with no tab in the web app. It still runs and its results stay available to the CLI and API. */
   hidden?: boolean;
   kinds?: string;
+  /** What this frontend provides per feature. Read by coverageFor (capabilities.ts). */
+  capabilities?: Record<string, { level: "full" | "partial" | "none" | "n/a"; note?: string }>;
   roles: {
     frontend?: string;
     lens?: string;
-    resolver?: ResolverRole;
+    resolver?: ResolverRole | ResolverRole[];
   };
 }
 

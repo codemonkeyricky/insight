@@ -214,20 +214,23 @@ export async function loadPlugins(opts: LoadOptions): Promise<LoadedPlugins> {
           definitions.set(manifest.id, [...(definitions.get(manifest.id) ?? []), ...frontend.defines]);
         }
       }
-      if (manifest.roles.resolver !== undefined) {
-        const mod = await importEntry(dir, manifest.roles.resolver.entry);
-        const resolver = (mod.default ?? mod.resolver) as Resolver | undefined;
+      const resolverRoles = manifest.roles.resolver === undefined
+        ? []
+        : Array.isArray(manifest.roles.resolver) ? manifest.roles.resolver : [manifest.roles.resolver];
+      for (const role of resolverRoles) {
+        const mod = await importEntry(dir, role.entry);
+        const resolver = (role.export !== undefined ? mod[role.export] : (mod.default ?? mod.resolver)) as Resolver | undefined;
         if (!resolver || typeof resolver.resolve !== "function") {
-          throw new Error(`${manifest.roles.resolver.entry} must export a Resolver (default export)`);
+          throw new Error(`${role.entry} must export a Resolver (${role.export !== undefined ? `named export "${role.export}"` : "default export"})`);
         }
-        if (resolver.scheme !== manifest.roles.resolver.scheme) {
-          throw new Error(`resolver scheme "${resolver.scheme}" does not match manifest scheme "${manifest.roles.resolver.scheme}"`);
+        if (resolver.scheme !== role.scheme) {
+          throw new Error(`resolver scheme "${resolver.scheme}" does not match manifest scheme "${role.scheme}"`);
         }
         resolvers.push({
           manifest,
           dir,
-          resolver: { ...resolver, priority: manifest.roles.resolver.priority },
-          fallback: manifest.roles.resolver.fallback === true,
+          resolver: { ...resolver, priority: role.priority },
+          fallback: role.fallback === true,
         });
       }
       if (manifest.roles.lens !== undefined) {

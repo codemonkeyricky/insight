@@ -69,6 +69,8 @@ export interface ResolveContext {
   hasFile(relPath: string): boolean;
   /** True when a node with this id exists in the linked IR. */
   hasNode(id: NodeId): boolean;
+  /** Nodes of the linked IR whose kind and name match. Optional, so callers that do not provide it stay valid. */
+  findNodes?(q: { kind: string; name: string }): NodeId[];
   listFiles(): string[];
   /**
    * A map that lives exactly one link run: the linker creates it fresh for each run and passes the same map to every
@@ -225,8 +227,16 @@ export interface Lens {
   /** Hard needs. Without them the lens is skipped and marked unavailable. */
   requires: FacetId[];
   optional?: FacetId[];
+  /** Capability features the lens needs; see LensCoverage. */
+  needs?: readonly string[];
+  /** Capability features the lens uses when present. */
+  uses?: readonly string[];
   after?: string[];
   run(ir: import("./irview.js").IRView, ctx: LensContext): Promise<LensResult>;
 }
+
+export type CapabilityLevel = "full" | "partial" | "none" | "n/a";
+
+export type LensCoverage = { frontend: string; feature: string; level: CapabilityLevel; note?: string };
 
 export type { Diagnostic };
