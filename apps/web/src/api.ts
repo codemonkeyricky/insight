@@ -72,6 +72,7 @@ export interface LensSummary {
   reused: boolean;
   findings: number;
   metrics: Record<string, unknown>;
+  notAnalysed?: { feature: string; frontend: string }[];
 }
 
 export interface LastRun {
