@@ -105,6 +105,13 @@
       "reason": "Rule 2: lens lock-order must not depend on a sibling lens; they meet only through the kernel"
     },
     {
+      "from": "packages/lens/type-hierarchy/src/**",
+      "notDependOn": [
+        "packages/lens/!(type-hierarchy)/**"
+      ],
+      "reason": "Rule 2: lens type-hierarchy must not depend on a sibling lens; they meet only through the kernel"
+    },
+    {
       "from": "packages/**/src/**",
       "notDependOn": [
         "apps/**"
